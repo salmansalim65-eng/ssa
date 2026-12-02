@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { AlertCircleIcon, FileTextIcon, ListPlusIcon, PlusIcon, ScaleIcon, Trash2Icon } from "lucide-react";
+import { AlertCircleIcon, FileTextIcon, ListPlusIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -14,11 +14,12 @@ import { Input } from "@/components/ui/input";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { AccountCombobox, type AccountOption } from "@/components/vouchers/account-combobox";
-import { type CurrencyOption } from "@/components/vouchers/currency-select";
+import { CurrencySelect, type CurrencyOption } from "@/components/vouchers/currency-select";
 import { DateInput } from "@/components/vouchers/date-input";
 import { cn } from "@/lib/utils";
 import { buildAccountCurrency } from "@/lib/vouchers/account-currency";
 import { blankAmount, amountValue } from "@/lib/forms/amount";
+import { accountAmountFor, accountRateFor, baseOf } from "@/lib/vouchers/own-currency";
 import {
   createMultiCurrencyJournal,
   updateMultiCurrencyJournal,
@@ -46,6 +47,29 @@ function fmt(n: number) {
   return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
+const n = (v: unknown) => {
+  const x = Number(v);
+  return Number.isFinite(x) ? x : 0;
+};
+
+/**
+ * The multi-currency journal, written the way MBL writes one.
+ *
+ * It used to ask for a currency and a conversion on EVERY row, with a
+ * cross-rate strip above the grid to work them out — so a two-line voucher
+ * meant choosing two currencies, typing two rates, and balancing figures that
+ * were never in the same money. It balanced in base, which is not a number
+ * anybody is holding while they type.
+ *
+ * Now the voucher has one currency and one conversion, in the header, and
+ * every Amount is in it. Balancing is debits equal credits, which is the
+ * arithmetic the person already came with.
+ *
+ * The one thing genuinely multi-currency stays, and only where it is real: a
+ * line whose ACCOUNT is kept in a third currency grows an A/c Rate and an A/c
+ * Amount, and nothing else does. Those two columns do not appear at all until
+ * some line needs them.
+ */
 export function MultiCurrencyJournalForm({
   accounts,
   currencies,
@@ -60,147 +84,89 @@ export function MultiCurrencyJournalForm({
   initialValues?: MultiCurrencyJournalFormValues;
 }) {
   const router = useRouter();
-  const isEdit = !!voucherId;
   const [isPending, startTransition] = useTransition();
   const [formError, setFormError] = useState<string | null>(null);
 
-  const defaultCurrency = currencies[0]?.id ?? "";
-  const defaultRate = currencies[0]?.rate ?? 1;
-  const emptyLine = (side: "debit" | "credit") => ({
+  const rateById = useMemo(() => new Map(currencies.map((c) => [c.id, c.rate ?? 1])), [currencies]);
+  const codeById = useMemo(() => new Map(currencies.map((c) => [c.id, c.code])), [currencies]);
+  // The base currency is the one that converts at 1. A line on an account kept
+  // in base needs no second figure: base IS its own currency.
+  const baseCurrencyId = useMemo(
+    () => currencies.find((c) => (c.rate ?? 1) === 1)?.id ?? currencies[0]?.id ?? "",
+    [currencies],
+  );
+  const currencyOf = useMemo(() => buildAccountCurrency(accounts, currencies), [accounts, currencies]);
+
+  const blankLine = (side: "debit" | "credit") => ({
     costCenterId: "",
     accountId: "",
     side,
-    currencyId: defaultCurrency,
-    exchangeRate: defaultRate,
     amount: blankAmount,
+    accountRate: blankAmount,
+    accountAmount: blankAmount,
     remarks: "",
   });
 
-  const form = useForm<MultiCurrencyJournalFormValues, unknown, MultiCurrencyJournalInput>({
+  const form = useForm<MultiCurrencyJournalFormValues>({
     resolver: zodResolver(multiCurrencyJournalSchema),
-    defaultValues: initialValues ?? {
-      entryDate: today(),
-      narration: "",
-      lines: [emptyLine("debit"), emptyLine("credit")],
-    },
+    defaultValues:
+      initialValues ?? {
+        entryDate: today(),
+        currencyId: currencies[0]?.id ?? "",
+        exchangeRate: currencies[0]?.rate ?? 1,
+        narration: "",
+        lines: [blankLine("debit"), blankLine("credit")],
+      },
   });
-
-  const rateById = new Map(currencies.map((c) => [c.id, c.rate ?? 1] as const));
-  const codeOf = (id: string) => currencies.find((c) => c.id === id)?.code ?? "";
-
-  // Each line carries its own currency here (that is the point of this voucher),
-  // so an account sets the currency of ITS line only — and the account lists stay
-  // unfiltered, since mixing currencies across lines is exactly what's wanted.
-  const currencyOf = useMemo(() => buildAccountCurrency(accounts, currencies), [accounts, currencies]);
-  function applyLineAccountCurrency(index: number, accountId: string) {
-    const cur = currencyOf(accountId);
-    if (!cur || !rateById.has(cur)) return;
-    form.setValue(`lines.${index}.currencyId`, cur, { shouldValidate: true });
-    form.setValue(`lines.${index}.exchangeRate`, rateById.get(cur) ?? 1, { shouldValidate: true });
-  }
-
-  // Cross-rate helper: "1 [A] = x [B]". Applying it makes A the reference
-  // (rate 1) and every B line rate = 1 / x — so the user enters just one number
-  // (e.g. 1 DHR = 77.5 RS) instead of the per-line to-base rates.
-  const [crossA, setCrossA] = useState(currencies[0]?.id ?? "");
-  const [crossB, setCrossB] = useState(currencies[1]?.id ?? currencies[0]?.id ?? "");
-  const [crossVal, setCrossVal] = useState("");
-
-  function applyCrossRate() {
-    const x = Number(crossVal);
-    if (!crossA || !crossB || crossA === crossB) {
-      toast.error("Pick two different currencies.");
-      return;
-    }
-    if (!(x > 0)) {
-      toast.error("Enter the rate, e.g. 77.5.");
-      return;
-    }
-    const other = Math.round((1 / x) * 1e6) / 1e6;
-    const rows = form.getValues("lines");
-    rows.forEach((l, i) => {
-      if (l.currencyId === crossA)
-        form.setValue(`lines.${i}.exchangeRate`, 1, { shouldValidate: true, shouldDirty: true });
-      else if (l.currencyId === crossB)
-        form.setValue(`lines.${i}.exchangeRate`, other, { shouldValidate: true, shouldDirty: true });
-    });
-    toast.success(`Rates set — 1 ${codeOf(crossA)} = ${x} ${codeOf(crossB)}`);
-  }
-
   const { fields, append, remove } = useFieldArray({ control: form.control, name: "lines" });
-  const watchedLines = useWatch({ control: form.control, name: "lines" });
 
-  // Running base-currency totals so the user can see the entry balance as they
-  // type (base = amount × rate). Balanced when debit total = credit total.
-  let baseDebit = 0;
-  let baseCredit = 0;
-  for (const l of watchedLines ?? []) {
-    const base = round2((Number(l?.amount) || 0) * (Number(l?.exchangeRate) || 0));
-    if (l?.side === "credit") baseCredit += base;
-    else baseDebit += base;
-  }
-  const diff = round2(baseDebit - baseCredit);
-  const balanced = baseDebit > 0 && Math.abs(diff) < 0.01;
+  const lines = useWatch({ control: form.control, name: "lines" }) ?? [];
+  const currencyId = useWatch({ control: form.control, name: "currencyId" });
+  const exchangeRate = n(useWatch({ control: form.control, name: "exchangeRate" })) || 1;
+  const voucherCode = codeById.get(currencyId ?? "") ?? "";
 
-  // Auto-balance: fill THIS line's amount so the whole entry balances in the
-  // base currency — amount = (opposite-side base − same-side other base) ÷ this
-  // line's rate. So you type the amount you know on one side (e.g. 4,000,000
-  // RS), then click ⇄ on the other line (its currency + rate set) to get the
-  // matching amount without hand-calculating.
-  function autoBalance(index: number) {
-    const rows = form.getValues("lines");
-    const row = rows[index];
-    const rate = Number(row?.exchangeRate) || 0;
-    if (!rate) {
-      toast.error("Set this line's currency and rate first.");
-      return;
-    }
-    let oppositeBase = 0;
-    let sameOtherBase = 0;
-    rows.forEach((l, i) => {
-      if (i === index) return;
-      const base = round2((Number(l.amount) || 0) * (Number(l.exchangeRate) || 0));
-      if (l.side === row.side) sameOtherBase += base;
-      else oppositeBase += base;
-    });
-    const targetBase = round2(oppositeBase - sameOtherBase);
-    if (targetBase <= 0) {
-      toast.error("Fill the other side's amount first, then auto-balance.");
-      return;
-    }
-    form.setValue(`lines.${index}.amount`, round2(targetBase / rate), {
-      shouldValidate: true,
-      shouldDirty: true,
-    });
-  }
+  /** The account's own currency, when it is neither the voucher's nor base. */
+  const ownCurrencyOf = (accountId: string | undefined): string | null => {
+    if (!accountId) return null;
+    const own = currencyOf(accountId) ?? null;
+    if (!own || own === currencyId || own === baseCurrencyId) return null;
+    return own;
+  };
 
-  function onSubmit(values: MultiCurrencyJournalInput) {
+  // The two extra columns stay off the screen entirely until a line needs them.
+  const needsOwnCurrency = lines.some((l) => ownCurrencyOf(l?.accountId as string | undefined));
+
+  const debit = round2(lines.filter((l) => l?.side === "debit").reduce((s, l) => s + n(l?.amount), 0));
+  const credit = round2(lines.filter((l) => l?.side === "credit").reduce((s, l) => s + n(l?.amount), 0));
+  const outBy = round2(debit - credit);
+
+  function onSubmit(values: MultiCurrencyJournalFormValues) {
     setFormError(null);
     startTransition(async () => {
-      const result = isEdit
-        ? await updateMultiCurrencyJournal(voucherId!, values)
-        : await createMultiCurrencyJournal(values);
+      const result = voucherId
+        ? await updateMultiCurrencyJournal(voucherId, values as unknown as MultiCurrencyJournalInput)
+        : await createMultiCurrencyJournal(values as unknown as MultiCurrencyJournalInput);
       if (result?.error) {
         setFormError(result.error);
         return;
       }
-      toast.success(isEdit ? "Multi-currency journal updated" : "Multi-currency journal created");
-      const warning = (result as { warning?: string } | undefined)?.warning;
-      if (warning) toast.warning(warning, { duration: 10_000 });
-      router.push(`/accounting/vouchers/multi_currency_journal/${result.id ?? voucherId}`);
+      const warning = result && "warning" in result ? (result.warning as string | undefined) : undefined;
+      if (warning) toast.warning(warning, { duration: 12000 });
+      else toast.success(voucherId ? "Voucher updated" : "Voucher saved");
+      router.push("/accounting/vouchers/multi_currency_journal");
+      router.refresh();
     });
   }
 
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
-        {/* Document header */}
         <FormSection
-          title="Document information"
-          description="Each line carries its own currency and conversion rate; the entry balances in the base currency."
           icon={FileTextIcon}
+          title="Document information"
+          description="One currency for the whole voucher; every amount below is in it."
         >
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <FormItem>
               <FormLabel>Document No.</FormLabel>
               <Input value="Auto" disabled readOnly />
@@ -220,9 +186,40 @@ export function MultiCurrencyJournalForm({
             />
             <FormField
               control={form.control}
+              name="currencyId"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Currency</FormLabel>
+                  <CurrencySelect
+                    currencies={currencies}
+                    value={field.value}
+                    onValueChange={(v) => {
+                      field.onChange(v);
+                      form.setValue("exchangeRate", rateById.get(v) ?? 1, { shouldValidate: true });
+                    }}
+                  />
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="exchangeRate"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Currency Conv.</FormLabel>
+                  <FormControl>
+                    <Input type="number" step="0.000001" min="0" {...field} value={field.value as number} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
               name="narration"
               render={({ field }) => (
-                <FormItem className="sm:col-span-2 lg:col-span-1">
+                <FormItem>
                   <FormLabel>Narration</FormLabel>
                   <FormControl>
                     <Input placeholder="Optional" {...field} value={(field.value as string) ?? ""} />
@@ -234,331 +231,300 @@ export function MultiCurrencyJournalForm({
           </div>
         </FormSection>
 
-        {/* Line entries */}
         <FormSection
-          title="Journal lines"
-          description="Post each account on one side (Dr / Cr) in its own currency. Base = amount × rate. Fill one side, then press ⚖ on the other line to auto-fill its amount and balance the entry."
           icon={ListPlusIcon}
-          contentClassName="p-0"
+          title="Journal lines"
+          description={
+            needsOwnCurrency
+              ? "Each account on one side, in the voucher's currency. A/c Amount is what an account kept in its own currency actually receives."
+              : "Each account on one side, in the voucher's currency. Debits must equal credits."
+          }
           actions={
             <div className="flex gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => append(emptyLine("debit"))}>
+              <Button type="button" size="sm" variant="outline" onClick={() => append(blankLine("debit"))}>
                 <PlusIcon /> Add debit
               </Button>
-              <Button type="button" variant="outline" size="sm" onClick={() => append(emptyLine("credit"))}>
+              <Button type="button" size="sm" variant="outline" onClick={() => append(blankLine("credit"))}>
                 <PlusIcon /> Add credit
               </Button>
             </div>
           }
         >
-          {/* Cross-rate helper — set both currencies' rates from one number. */}
-          <div className="flex flex-wrap items-center gap-2 border-b bg-muted/20 px-4 py-3">
-            <span className="text-sm font-medium text-muted-foreground">Cross rate:</span>
-            <span className="text-sm">1</span>
-            <Select value={crossA} onValueChange={setCrossA}>
-              <SelectTrigger className="w-24">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {currencies.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    {c.code}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <span className="text-sm">=</span>
-            <Input
-              type="number"
-              step="0.0001"
-              min="0"
-              value={crossVal}
-              onChange={(e) => setCrossVal(e.target.value)}
-              placeholder="77.5"
-              className="w-28 text-right tabular-nums"
-            />
-            <Select value={crossB} onValueChange={setCrossB}>
-              <SelectTrigger className="w-24">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {currencies.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    {c.code}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button type="button" variant="outline" size="sm" onClick={applyCrossRate}>
-              Apply rates
-            </Button>
-            <span className="text-xs text-muted-foreground">
-              Sets {codeOf(crossA) || "A"} as reference (rate 1) and {codeOf(crossB) || "B"} = 1 ÷ rate.
-            </span>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[1040px] text-sm">
+          <div className="overflow-x-auto rounded-lg border">
+            <table className="w-full min-w-[980px] border-collapse text-sm">
               <thead>
-                <tr className="border-b bg-muted/50 text-left [&_th]:px-3 [&_th]:py-2 [&_th]:text-xs [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-wide [&_th]:text-muted-foreground">
-                  <th className="w-10">Sno</th>
-                  <th className="min-w-[160px]">Cost Center</th>
-                  <th className="min-w-[240px]">Account</th>
-                  <th className="w-28">Dr / Cr</th>
-                  <th className="w-28">Currency</th>
-                  <th className="w-32 text-right">Rate</th>
-                  <th className="w-36 text-right">Amount</th>
-                  <th className="w-36 text-right">Base</th>
-                  <th className="min-w-[180px]">Remarks</th>
+                <tr className="border-b bg-muted/40 [&>th]:px-2 [&>th]:py-2 [&>th]:text-xs [&>th]:font-semibold [&>th]:uppercase [&>th]:tracking-wide [&>th]:text-muted-foreground">
+                  <th className="w-10 text-left">SNO</th>
+                  <th className="w-40 text-left">Cost center</th>
+                  <th className="w-56 text-left">Account</th>
+                  <th className="w-28 text-left">Dr / Cr</th>
+                  <th className="w-32 text-right">Amount{voucherCode ? ` (${voucherCode})` : ""}</th>
+                  {needsOwnCurrency && <th className="w-28 text-right">A/c Rate</th>}
+                  {needsOwnCurrency && <th className="w-32 text-right">A/c Amount</th>}
+                  <th className="text-left">Remarks</th>
                   <th className="w-10" />
                 </tr>
               </thead>
               <tbody>
-                {fields.map((line, index) => {
-                  const row = watchedLines?.[index];
-                  const base = round2((Number(row?.amount) || 0) * (Number(row?.exchangeRate) || 0));
-                  return (
-                    <tr key={line.id} className="border-b align-top last:border-0 [&_td]:px-3 [&_td]:py-2">
-                      <td className="pt-4 text-muted-foreground tabular-nums">{index + 1}</td>
-                      <td>
-                        <FormField
-                          control={form.control}
-                          name={`lines.${index}.costCenterId`}
-                          render={({ field }) => (
-                            <FormItem>
-                              <Select
-                                value={field.value ? field.value : "none"}
-                                onValueChange={(v) => field.onChange(v === "none" ? "" : v)}
-                              >
-                                <FormControl>
-                                  <SelectTrigger className="w-full">
-                                    <SelectValue placeholder="None" />
-                                  </SelectTrigger>
-                                </FormControl>
-                                <SelectContent>
-                                  <SelectItem value="none">— None —</SelectItem>
-                                  {costCenters.map((c) => (
-                                    <SelectItem key={c.id} value={c.id}>
-                                      {c.name}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                      </td>
-                      <td>
-                        <FormField
-                          control={form.control}
-                          name={`lines.${index}.accountId`}
-                          render={({ field }) => (
-                            <FormItem>
-                              <AccountCombobox
-                                accounts={accounts}
-                                value={field.value}
-                                onValueChange={(v) => {
-                                  field.onChange(v);
-                                  applyLineAccountCurrency(index, v);
-                                }}
-                              />
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                      </td>
-                      <td>
-                        <FormField
-                          control={form.control}
-                          name={`lines.${index}.side`}
-                          render={({ field }) => (
-                            <FormItem>
-                              <Select value={field.value} onValueChange={field.onChange}>
-                                <FormControl>
-                                  <SelectTrigger className="w-full">
-                                    <SelectValue />
-                                  </SelectTrigger>
-                                </FormControl>
-                                <SelectContent>
-                                  <SelectItem value="debit">Debit</SelectItem>
-                                  <SelectItem value="credit">Credit</SelectItem>
-                                </SelectContent>
-                              </Select>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                      </td>
-                      <td>
-                        <FormField
-                          control={form.control}
-                          name={`lines.${index}.currencyId`}
-                          render={({ field }) => (
-                            <FormItem>
-                              <Select
-                                value={field.value}
-                                onValueChange={(v) => {
-                                  field.onChange(v);
-                                  form.setValue(`lines.${index}.exchangeRate`, rateById.get(v) ?? 1, {
-                                    shouldValidate: true,
-                                  });
-                                }}
-                              >
-                                <FormControl>
-                                  <SelectTrigger className="w-full">
-                                    <SelectValue />
-                                  </SelectTrigger>
-                                </FormControl>
-                                <SelectContent>
-                                  {currencies.map((c) => (
-                                    <SelectItem key={c.id} value={c.id}>
-                                      {c.code}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                      </td>
-                      <td>
-                        <FormField
-                          control={form.control}
-                          name={`lines.${index}.exchangeRate`}
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormControl>
-                                <Input
-                                  type="number"
-                                  step="0.000001"
-                                  min="0"
-                                  className="text-right tabular-nums"
-                                  {...field}
-                                  value={field.value as number}
-                                />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                      </td>
-                      <td>
-                        <FormField
-                          control={form.control}
-                          name={`lines.${index}.amount`}
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormControl>
-                                <Input
-                                  type="number"
-                                  step="0.01"
-                                  min="0"
-                                  className="text-right tabular-nums"
-                                  {...field}
-                                  value={amountValue(field.value)}
-                                />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                      </td>
-                      <td className="pt-2 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                            {base ? fmt(base) : "—"}
-                          </span>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="size-7 text-muted-foreground hover:text-primary"
-                            onClick={() => autoBalance(index)}
-                            title="Auto-fill this amount to balance the entry"
-                            aria-label="Auto-balance this line"
-                          >
-                            <ScaleIcon className="size-4" />
-                          </Button>
-                        </div>
-                      </td>
-                      <td>
-                        {/* Per line, so the ledger shows what THIS account's
-                            share of the entry was for — the voucher's single
-                            narration cannot say that. */}
-                        <FormField
-                          control={form.control}
-                          name={`lines.${index}.remarks`}
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormControl>
-                                <Input placeholder="Optional" {...field} value={(field.value as string) ?? ""} />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                      </td>
-                      <td className="pt-1">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="text-muted-foreground hover:text-destructive"
-                          disabled={fields.length <= 2}
-                          onClick={() => remove(index)}
-                          aria-label="Remove row"
-                        >
-                          <Trash2Icon className="size-4" />
-                        </Button>
-                      </td>
-                    </tr>
-                  );
-                })}
+                {fields.map((field, index) => (
+                  <LineRow
+                    key={field.id}
+                    index={index}
+                    form={form}
+                    accounts={accounts}
+                    costCenters={costCenters}
+                    ownCurrencyOf={ownCurrencyOf}
+                    codeById={codeById}
+                    rateById={rateById}
+                    exchangeRate={exchangeRate}
+                    showOwnCurrency={needsOwnCurrency}
+                    canRemove={fields.length > 2}
+                    onRemove={() => remove(index)}
+                  />
+                ))}
               </tbody>
+              <tfoot>
+                <tr className="border-t bg-muted/30 [&>td]:px-2 [&>td]:py-2">
+                  <td colSpan={4} className="text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Total
+                  </td>
+                  <td className="text-right font-mono text-sm font-semibold tabular-nums">
+                    <div>Dr {fmt(debit)}</div>
+                    <div>Cr {fmt(credit)}</div>
+                  </td>
+                  <td colSpan={needsOwnCurrency ? 4 : 2} className="text-right">
+                    <span
+                      className={cn(
+                        "rounded px-2 py-1 font-mono text-sm font-semibold tabular-nums",
+                        Math.abs(outBy) < 0.01
+                          ? "bg-green-600/10 text-green-700 dark:text-green-400"
+                          : "bg-destructive/10 text-destructive",
+                      )}
+                    >
+                      {Math.abs(outBy) < 0.01 ? "Balanced" : `Out by ${fmt(Math.abs(outBy))}`}
+                    </span>
+                  </td>
+                </tr>
+              </tfoot>
             </table>
           </div>
-
-          {/* Balance bar — base-currency debit / credit totals + balanced flag. */}
-          <div className="flex flex-wrap items-center justify-end gap-x-8 gap-y-2 border-t bg-muted/30 px-4 py-3">
-            <span className="text-sm text-muted-foreground">
-              Base Debit <span className="ml-1 font-mono font-semibold tabular-nums text-foreground">{fmt(baseDebit)}</span>
-            </span>
-            <span className="text-sm text-muted-foreground">
-              Base Credit{" "}
-              <span className="ml-1 font-mono font-semibold tabular-nums text-foreground">{fmt(baseCredit)}</span>
-            </span>
-            <span
-              className={cn(
-                "rounded-md px-2.5 py-1 text-sm font-semibold",
-                balanced
-                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                  : "bg-destructive/10 text-destructive",
-              )}
-            >
-              {balanced ? "Balanced" : `Out by ${fmt(Math.abs(diff))}`}
-            </span>
-          </div>
+          {typeof form.formState.errors.lines?.message === "string" && (
+            <p className="mt-2 text-sm text-destructive">{form.formState.errors.lines.message}</p>
+          )}
         </FormSection>
 
         {formError && (
-          <p className="flex items-center gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-            <AlertCircleIcon className="size-4 shrink-0" />
+          <p className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
+            <AlertCircleIcon className="mt-0.5 size-4 shrink-0" />
             {formError}
           </p>
         )}
 
-        {/* Actions */}
-        <div className="flex items-center justify-end gap-2 border-t pt-4">
+        <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" asChild>
             <Link href="/accounting/vouchers/multi_currency_journal">Cancel</Link>
           </Button>
-          <Button type="submit" disabled={isPending || !balanced}>
-            {isPending ? (isEdit ? "Saving…" : "Creating…") : isEdit ? "Save changes" : "Create journal"}
+          <Button type="submit" disabled={isPending}>
+            {isPending ? "Saving…" : voucherId ? "Update voucher" : "Save voucher"}
           </Button>
         </div>
       </form>
     </Form>
+  );
+}
+
+/**
+ * One row.
+ *
+ * The A/c pair is the only clever part, and it is deliberately not clever: the
+ * line's base figure is Amount x the voucher's rate, so A/c Amount is that
+ * divided by the A/c Rate, and the A/c Rate is that divided by the A/c Amount.
+ * Whichever is typed, the other follows — and the rate arrives already filled
+ * from the exchange table, so most of the time neither is touched.
+ */
+function LineRow({
+  index,
+  form,
+  accounts,
+  costCenters,
+  ownCurrencyOf,
+  codeById,
+  rateById,
+  exchangeRate,
+  showOwnCurrency,
+  canRemove,
+  onRemove,
+}: {
+  index: number;
+  form: ReturnType<typeof useForm<MultiCurrencyJournalFormValues>>;
+  accounts: AccountOption[];
+  costCenters: CostCenterOption[];
+  ownCurrencyOf: (accountId: string | undefined) => string | null;
+  codeById: Map<string, string>;
+  rateById: Map<string, number>;
+  exchangeRate: number;
+  showOwnCurrency: boolean;
+  canRemove: boolean;
+  onRemove: () => void;
+}) {
+  const line = useWatch({ control: form.control, name: `lines.${index}` });
+  const ownCurrency = ownCurrencyOf(line?.accountId as string | undefined);
+  const ownCode = ownCurrency ? (codeById.get(ownCurrency) ?? "") : "";
+  const amount = n(line?.amount);
+  const base = baseOf(amount, exchangeRate);
+
+  // A line that has just been given a foreign account starts from the rate on
+  // file, so the figure is right before anybody looks at it.
+  useEffect(() => {
+    if (!ownCurrency) return;
+    if (n(line?.accountRate) > 0) return;
+    const rate = rateById.get(ownCurrency) ?? 0;
+    if (rate > 0) form.setValue(`lines.${index}.accountRate`, rate, { shouldValidate: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ownCurrency]);
+
+  // Either figure works out the other, from the base this line is worth.
+  useEffect(() => {
+    if (!ownCurrency) return;
+    const rate = n(line?.accountRate);
+    if (rate <= 0 || base <= 0) return;
+    const derived = accountAmountFor(base, rate);
+    if (Math.abs(derived - n(line?.accountAmount)) > 0.005) {
+      form.setValue(`lines.${index}.accountAmount`, derived, { shouldValidate: false });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ownCurrency, base, line?.accountRate]);
+
+  return (
+    <tr className="border-b last:border-0 [&>td]:px-2 [&>td]:py-1.5">
+      <td className="text-xs text-muted-foreground">{index + 1}</td>
+      <td>
+        <FormField
+          control={form.control}
+          name={`lines.${index}.costCenterId`}
+          render={({ field }) => (
+            <Select value={field.value || "none"} onValueChange={(v) => field.onChange(v === "none" ? "" : v)}>
+              <SelectTrigger className="h-8 w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">— None —</SelectItem>
+                {costCenters.map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        />
+      </td>
+      <td>
+        <FormField
+          control={form.control}
+          name={`lines.${index}.accountId`}
+          render={({ field }) => (
+            <AccountCombobox accounts={accounts} value={field.value} onValueChange={field.onChange} />
+          )}
+        />
+      </td>
+      <td>
+        <FormField
+          control={form.control}
+          name={`lines.${index}.side`}
+          render={({ field }) => (
+            <Select value={field.value} onValueChange={field.onChange}>
+              <SelectTrigger className="h-8 w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="debit">Debit</SelectItem>
+                <SelectItem value="credit">Credit</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
+        />
+      </td>
+      <td>
+        <FormField
+          control={form.control}
+          name={`lines.${index}.amount`}
+          render={({ field }) => (
+            <Input
+              className="h-8 text-right font-mono tabular-nums"
+              inputMode="decimal"
+              {...field}
+              value={amountValue(field.value)}
+            />
+          )}
+        />
+      </td>
+      {showOwnCurrency && (
+        <td>
+          {ownCurrency ? (
+            <FormField
+              control={form.control}
+              name={`lines.${index}.accountRate`}
+              render={({ field }) => (
+                <Input
+                  className="h-8 text-right font-mono tabular-nums"
+                  inputMode="decimal"
+                  {...field}
+                  value={amountValue(field.value)}
+                />
+              )}
+            />
+          ) : (
+            <span className="block text-right text-xs text-muted-foreground">—</span>
+          )}
+        </td>
+      )}
+      {showOwnCurrency && (
+        <td>
+          {ownCurrency ? (
+            <FormField
+              control={form.control}
+              name={`lines.${index}.accountAmount`}
+              render={({ field }) => (
+                <div className="flex items-center justify-end gap-1">
+                  <Input
+                    className="h-8 text-right font-mono tabular-nums"
+                    inputMode="decimal"
+                    {...field}
+                    value={amountValue(field.value)}
+                    onChange={(e) => {
+                      field.onChange(e);
+                      // Typing the amount says what the rate must have been.
+                      const typed = n(e.target.value);
+                      const rate = accountRateFor(base, typed);
+                      if (rate > 0) form.setValue(`lines.${index}.accountRate`, rate, { shouldValidate: false });
+                    }}
+                  />
+                  <span className="w-9 shrink-0 text-xs text-muted-foreground">{ownCode}</span>
+                </div>
+              )}
+            />
+          ) : (
+            <span className="block text-right text-xs text-muted-foreground">—</span>
+          )}
+        </td>
+      )}
+      <td>
+        <FormField
+          control={form.control}
+          name={`lines.${index}.remarks`}
+          render={({ field }) => (
+            <Input className="h-8" placeholder="Optional" {...field} value={(field.value as string) ?? ""} />
+          )}
+        />
+      </td>
+      <td>
+        {canRemove && (
+          <Button type="button" size="icon" variant="ghost" className="size-7" onClick={onRemove}>
+            <Trash2Icon className="size-3.5" />
+          </Button>
+        )}
+      </td>
+    </tr>
   );
 }

@@ -15,42 +15,62 @@ const LIST_PATH = "/accounting/vouchers/multi_currency_journal";
 
 type Supa = Awaited<ReturnType<typeof createClient>>;
 
-// The journal-entry header must carry a currency; a multi-currency voucher has
-// no single one, so we stamp the company BASE currency (rate 1) — the real
-// per-line currencies live on each journal_entry_line. Returns null when the
-// company has no base currency configured (an install error the caller reports).
-async function getBaseCurrencyId(supabase: Supa, companyId: string): Promise<string | null> {
-  const { data } = await supabase
-    .schema("core")
-    .from("company_currencies")
-    .select("currency_id")
-    .eq("company_id", companyId)
-    .eq("is_active", true)
-    .eq("is_base_currency", true)
-    .maybeSingle();
-  return (data?.currency_id as string | undefined) ?? null;
-}
-
-// Expand the form's raw Dr/Cr rows into journal_entry_lines, each tagged with
-// its own currency + rate + base amounts (base = amount × rate).
-function toEntryLineRows(jeId: string, lines: MultiCurrencyJournalInput["lines"]) {
-  return lines.map((l, index) => {
+/**
+ * Expand the grid into journal_entry_lines.
+ *
+ * Base is ALWAYS the typed Amount times the voucher's rate — never worked back
+ * from the account's own figures. That is what keeps the entry balanced: the
+ * grid balances in one currency, so base balances too, and no rounding on a
+ * third currency can push it out by a fil.
+ *
+ * The account's own currency changes only what the LINE is denominated in. A
+ * party kept in AED on a rupee voucher is posted its AED, at the rate agreed
+ * with it, against a base figure the voucher decided.
+ */
+function toEntryLineRows(
+  jeId: string,
+  data: MultiCurrencyJournalInput,
+  currencyOfAccount: Map<string, string | null>,
+) {
+  return data.lines.map((l, index) => {
     const isDebit = l.side === "debit";
-    const base = round2(l.amount * l.exchangeRate);
+    const base = round2(l.amount * data.exchangeRate);
+
+    const accountCurrency = currencyOfAccount.get(l.accountId) ?? null;
+    const ownCurrency =
+      accountCurrency && accountCurrency !== data.currencyId && Number(l.accountAmount) > 0 && Number(l.accountRate) > 0;
+
+    const currencyId = ownCurrency ? (accountCurrency as string) : data.currencyId;
+    const rate = ownCurrency ? Number(l.accountRate) : data.exchangeRate;
+    const docAmount = ownCurrency ? round2(Number(l.accountAmount)) : l.amount;
+
     return {
       journal_entry_id: jeId,
       line_no: index + 1,
       account_id: l.accountId,
       cost_center_id: l.costCenterId || null,
-      debit_amount: isDebit ? l.amount : 0,
-      credit_amount: isDebit ? 0 : l.amount,
-      currency_id: l.currencyId,
-      exchange_rate: l.exchangeRate,
+      debit_amount: isDebit ? docAmount : 0,
+      credit_amount: isDebit ? 0 : docAmount,
+      currency_id: currencyId,
+      exchange_rate: rate,
       base_debit_amount: isDebit ? base : 0,
       base_credit_amount: isDebit ? 0 : base,
       description: (l.remarks || null) as string | null,
     };
   });
+}
+
+/** Each named account's own currency, for the lines that are kept in one. */
+async function currencyByAccount(supabase: Supa, companyId: string, accountIds: string[]) {
+  const ids = [...new Set(accountIds)].filter(Boolean);
+  if (ids.length === 0) return new Map<string, string | null>();
+  const { data } = await supabase
+    .schema("accounting")
+    .from("chart_of_accounts")
+    .select("id, currency_id")
+    .eq("company_id", companyId)
+    .in("id", ids);
+  return new Map(((data ?? []) as { id: string; currency_id: string | null }[]).map((a) => [a.id, a.currency_id]));
 }
 
 export async function createMultiCurrencyJournal(
@@ -66,13 +86,10 @@ export async function createMultiCurrencyJournal(
   const { data: user } = await supabase.auth.getUser();
   const createdBy = user.user!.id;
 
-  const baseCurrencyId = await getBaseCurrencyId(supabase, companyId);
-  if (!baseCurrencyId) return { error: "No base currency configured for this company." };
-
   const voucherId = crypto.randomUUID();
 
-  // Header journal entry — base currency, rate 1 (the lines carry the real
-  // per-line currencies and rates).
+  // The voucher's own currency and rate, on the header where they belong. A
+  // line kept in its account's currency still says so on itself.
   const { data: je, error: jeError } = await supabase
     .schema("accounting")
     .from("journal_entries")
@@ -81,8 +98,8 @@ export async function createMultiCurrencyJournal(
       entry_date: parsed.data.entryDate,
       voucher_type: "multi_currency_journal",
       voucher_id: voucherId,
-      currency_id: baseCurrencyId,
-      exchange_rate: 1,
+      currency_id: parsed.data.currencyId,
+      exchange_rate: parsed.data.exchangeRate,
       narration: parsed.data.narration || null,
       created_by: createdBy,
     })
@@ -94,7 +111,13 @@ export async function createMultiCurrencyJournal(
   const { error: linesError } = await supabase
     .schema("accounting")
     .from("journal_entry_lines")
-    .insert(toEntryLineRows(jeId, parsed.data.lines));
+    .insert(
+      toEntryLineRows(
+        jeId,
+        parsed.data,
+        await currencyByAccount(supabase, companyId, parsed.data.lines.map((l) => l.accountId)),
+      ),
+    );
   if (linesError) return { error: linesError.message };
 
   const { error: vErr } = await supabase.schema("accounting").from("multi_currency_journal_vouchers").insert({
@@ -180,7 +203,12 @@ export async function updateMultiCurrencyJournal(id: string, input: MultiCurrenc
   const { error: jeErr } = await supabase
     .schema("accounting")
     .from("journal_entries")
-    .update({ entry_date: parsed.data.entryDate, narration: parsed.data.narration || null })
+    .update({
+      entry_date: parsed.data.entryDate,
+      currency_id: parsed.data.currencyId,
+      exchange_rate: parsed.data.exchangeRate,
+      narration: parsed.data.narration || null,
+    })
     .eq("id", jeId);
   if (jeErr) return { error: jeErr.message };
 
@@ -194,7 +222,13 @@ export async function updateMultiCurrencyJournal(id: string, input: MultiCurrenc
   const { error: insErr } = await supabase
     .schema("accounting")
     .from("journal_entry_lines")
-    .insert(toEntryLineRows(jeId, parsed.data.lines));
+    .insert(
+      toEntryLineRows(
+        jeId,
+        parsed.data,
+        await currencyByAccount(supabase, companyId, parsed.data.lines.map((l) => l.accountId)),
+      ),
+    );
   if (insErr) return { error: insErr.message };
 
   const { error: vErr } = await supabase

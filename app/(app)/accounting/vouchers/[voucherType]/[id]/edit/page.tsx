@@ -225,34 +225,42 @@ export default async function EditVoucherPage({
     }));
   }
 
-  // The Multi-Currency Journal has no single voucher currency — each journal
-  // entry line carries its own. Rebuild the raw Dr/Cr grid straight from
-  // journal_entry_lines (account + side + currency + rate + amount).
+  // The Multi-Currency Journal carries its currency and rate on the entry
+  // header, and each line's Amount in that currency. Base is what was stored,
+  // so Amount is read back from base rather than from the line's own figure —
+  // a line kept in its account's currency holds that currency's amount, not
+  // the voucher's.
   let mcjLines: {
     costCenterId: string;
     accountId: string;
     side: "debit" | "credit";
-    currencyId: string;
-    exchangeRate: number;
     amount: number;
+    accountRate?: number;
+    accountAmount?: number;
     remarks: string;
   }[] = [];
   if (isMultiCurrencyJournal && jeEmbed) {
+    const headerRate = Number(jeEmbed.exchange_rate) || 1;
+    const headerCurrency = jeEmbed.currency_id as string;
     const { data: lines } = await supabase
       .schema("accounting")
       .from("journal_entry_lines")
-      .select("account_id, cost_center_id, debit_amount, credit_amount, currency_id, exchange_rate, description")
+      .select(
+        "account_id, cost_center_id, debit_amount, credit_amount, base_debit_amount, base_credit_amount, currency_id, exchange_rate, description",
+      )
       .eq("journal_entry_id", (voucher as unknown as { journal_entry_id: string }).journal_entry_id)
       .order("line_no");
     mcjLines = (lines ?? []).map((l) => {
-      const isDebit = Number(l.debit_amount) > 0;
+      const isDebit = Number(l.debit_amount) > 0 || Number(l.base_debit_amount) > 0;
+      const base = Number(isDebit ? l.base_debit_amount : l.base_credit_amount) || 0;
+      const own = (l.currency_id as string) !== headerCurrency;
       return {
         costCenterId: (l.cost_center_id as string | null) ?? "",
         accountId: l.account_id as string,
         side: isDebit ? ("debit" as const) : ("credit" as const),
-        currencyId: l.currency_id as string,
-        exchangeRate: Number(l.exchange_rate) || 1,
-        amount: Number(isDebit ? l.debit_amount : l.credit_amount) || 0,
+        amount: Math.round((base / headerRate) * 100) / 100,
+        accountRate: own ? Number(l.exchange_rate) || undefined : undefined,
+        accountAmount: own ? Number(isDebit ? l.debit_amount : l.credit_amount) || undefined : undefined,
         remarks: (l.description as string | null) ?? "",
       };
     });
@@ -765,12 +773,14 @@ export default async function EditVoucherPage({
           voucherId={id}
           initialValues={{
             entryDate: v.entry_date as string,
+            currencyId: jeCurrency,
+            exchangeRate: jeExchangeRate,
             narration: (v.narration as string | null) ?? "",
             lines: mcjLines.length
               ? mcjLines
               : [
-                  { costCenterId: "", accountId: "", side: "debit", currencyId: "", exchangeRate: 1, amount: 0 },
-                  { costCenterId: "", accountId: "", side: "credit", currencyId: "", exchangeRate: 1, amount: 0 },
+                  { costCenterId: "", accountId: "", side: "debit", amount: 0, remarks: "" },
+                  { costCenterId: "", accountId: "", side: "credit", amount: 0, remarks: "" },
                 ],
           }}
         />

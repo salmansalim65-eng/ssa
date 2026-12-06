@@ -19,7 +19,7 @@ import { DateInput } from "@/components/vouchers/date-input";
 import { cn } from "@/lib/utils";
 import { buildAccountCurrency } from "@/lib/vouchers/account-currency";
 import { blankAmount, amountValue } from "@/lib/forms/amount";
-import { accountAmountFor, accountRateFor, baseOf } from "@/lib/vouchers/own-currency";
+import { accountAmountAgrees, accountAmountFor, accountRateFor, baseOf } from "@/lib/vouchers/own-currency";
 import {
   createMultiCurrencyJournal,
   updateMultiCurrencyJournal,
@@ -383,11 +383,15 @@ function LineRow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownCurrency]);
 
-  // Either figure works out the other, from the base this line is worth.
+  // Either figure works out the other, from the base this line is worth. An
+  // amount that already agrees with the base is left exactly as typed: the
+  // rate is the rounded half of the pair, so recomputing from it would move
+  // the figure somebody entered by a fraction of a fils.
   useEffect(() => {
     if (!ownCurrency) return;
     const rate = n(line?.accountRate);
     if (rate <= 0 || base <= 0) return;
+    if (accountAmountAgrees(base, rate, n(line?.accountAmount))) return;
     const derived = accountAmountFor(base, rate);
     if (Math.abs(derived - n(line?.accountAmount)) > 0.005) {
       form.setValue(`lines.${index}.accountAmount`, derived, { shouldValidate: false });

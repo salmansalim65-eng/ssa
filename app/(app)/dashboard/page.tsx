@@ -14,7 +14,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { SummaryCard, StatCol } from "@/components/dashboard/summary-card";
+import { CardTable, StatRow, SummaryCard, StatCol } from "@/components/dashboard/summary-card";
 import { DashboardLiveRefresh } from "@/components/dashboard/live-refresh";
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/server";
@@ -619,6 +619,7 @@ export default async function DashboardPage({
           title="Balances"
           href={cardHref("balances")}
           active={selected === "balances"}
+          className="sm:col-span-2"
           footer={
             <div className="text-center text-xs font-medium text-muted-foreground">
               {`${balanceAccountCount} account${balanceAccountCount === 1 ? "" : "s"} — click for receivables & payables`}
@@ -626,40 +627,20 @@ export default async function DashboardPage({
           }
         >
           {balanceRows.length > 0 ? (
-            // A real table rather than flex columns: fixed widths squeezed the
-            // country out ("Unassign…") on a narrow card, and ruled columns are
-            // what make two money figures side by side readable at a glance.
-            <table className="w-full table-auto border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-border">
-                  <th className="pb-1 pr-2 text-left text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                    Country
-                  </th>
-                  <th className="border-l border-border px-2 pb-1 text-right text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                    Debit
-                  </th>
-                  <th className="border-l border-border pb-1 pl-2 text-right text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                    Credit
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/60">
-                {balanceRows.map((b) => (
-                  <tr key={`${b.country}-${b.currency}`}>
-                    <td className="whitespace-nowrap py-1 pr-2 text-muted-foreground">
-                      {BALANCE_COUNTRY_LABEL[b.country] ?? b.country}
-                      <span className="ml-1 font-mono text-[11px]">{sym(b.currency) || b.currency}</span>
-                    </td>
-                    <td className="whitespace-nowrap border-l border-border px-2 py-1 text-right font-mono font-medium tabular-nums">
-                      {b.debit >= 0.005 ? money("", b.debit) : <span className="text-muted-foreground">—</span>}
-                    </td>
-                    <td className="whitespace-nowrap border-l border-border py-1 pl-2 text-right font-mono font-medium tabular-nums">
-                      {b.credit >= 0.005 ? money("", b.credit) : <span className="text-muted-foreground">—</span>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <CardTable
+              columns={["Country", "Debit", "Credit"]}
+              rows={balanceRows.map((b) => ({
+                key: `${b.country}-${b.currency}`,
+                cells: [
+                  <>
+                    {BALANCE_COUNTRY_LABEL[b.country] ?? b.country}
+                    <span className="ml-1 font-mono text-[11px]">{sym(b.currency) || b.currency}</span>
+                  </>,
+                  b.debit >= 0.005 ? money("", b.debit) : <span className="text-muted-foreground">—</span>,
+                  b.credit >= 0.005 ? money("", b.credit) : <span className="text-muted-foreground">—</span>,
+                ],
+              }))}
+            />
           ) : (
             <div className="py-1 text-sm text-muted-foreground">No receivables or payables yet.</div>
           )}
@@ -687,7 +668,7 @@ export default async function DashboardPage({
             </div>
           }
         >
-          <div className="grid grid-cols-3 gap-2">
+          <StatRow>
             <StatCol
               value={money("", rentByCountry.UAE.overdue)}
               label="Overdue"
@@ -695,7 +676,7 @@ export default async function DashboardPage({
             />
             <StatCol value={money("", rentByCountry.UAE.due)} label="Due" align="center" />
             <StatCol value={money("", rentByCountry.UAE.overdue + rentByCountry.UAE.due)} label="Total" align="right" />
-          </div>
+          </StatRow>
         </SummaryCard>
         )}
 
@@ -720,7 +701,7 @@ export default async function DashboardPage({
             </div>
           }
         >
-          <div className="grid grid-cols-3 gap-2">
+          <StatRow>
             <StatCol
               value={money("", rentByCountry.PK.overdue)}
               label="Overdue"
@@ -728,7 +709,7 @@ export default async function DashboardPage({
             />
             <StatCol value={money("", rentByCountry.PK.due)} label="Due" align="center" />
             <StatCol value={money("", rentByCountry.PK.overdue + rentByCountry.PK.due)} label="Total" align="right" />
-          </div>
+          </StatRow>
         </SummaryCard>
         )}
       </div>
@@ -746,14 +727,10 @@ export default async function DashboardPage({
           }
         >
           {bankOnly.length > 0 ? (
-            <div className="space-y-1 text-sm">
-              {bankOnly.map((a) => (
-                <div key={a.code} className="flex items-baseline justify-between gap-3">
-                  <span className="truncate text-muted-foreground">{a.name}</span>
-                  <span className="shrink-0 font-mono font-medium tabular-nums">{drCr(a.symbol, a.balance)}</span>
-                </div>
-              ))}
-            </div>
+            <CardTable
+              columns={["Account", "Balance"]}
+              rows={bankOnly.map((a) => ({ key: a.code, cells: [a.name, drCr(a.symbol, a.balance)] }))}
+            />
           ) : (
             <div className="py-1 text-sm text-muted-foreground">No bank accounts yet.</div>
           )}
@@ -772,14 +749,10 @@ export default async function DashboardPage({
           }
         >
           {cashOnly.length > 0 ? (
-            <div className="space-y-1 text-sm">
-              {cashOnly.map((a) => (
-                <div key={a.code} className="flex items-baseline justify-between gap-3">
-                  <span className="truncate text-muted-foreground">{a.name}</span>
-                  <span className="shrink-0 font-mono font-medium tabular-nums">{drCr(a.symbol, a.balance)}</span>
-                </div>
-              ))}
-            </div>
+            <CardTable
+              columns={["Account", "Balance"]}
+              rows={cashOnly.map((a) => ({ key: a.code, cells: [a.name, drCr(a.symbol, a.balance)] }))}
+            />
           ) : (
             <div className="py-1 text-sm text-muted-foreground">No cash accounts yet.</div>
           )}
@@ -795,10 +768,10 @@ export default async function DashboardPage({
             </div>
           }
         >
-          <div className="space-y-1">
+          <div className="divide-y divide-border/60 border-t border-border/60">
             <Link
               href="/reports/property-report"
-              className="flex items-center justify-between gap-2 rounded px-1 py-1 transition-colors hover:bg-muted/60"
+              className="flex items-center justify-between gap-2 py-1.5 transition-colors hover:bg-muted/60"
             >
               <span className="flex items-center gap-1.5 text-sm font-medium text-foreground">
                 <Building2Icon className="size-4 text-ledger-dark" /> Rental Property Report
@@ -809,7 +782,7 @@ export default async function DashboardPage({
             </Link>
             <Link
               href="/reports/rent-report"
-              className="flex items-center justify-between gap-2 rounded px-1 py-1 transition-colors hover:bg-muted/60"
+              className="flex items-center justify-between gap-2 py-1.5 transition-colors hover:bg-muted/60"
             >
               <span className="flex items-center gap-1.5 text-sm font-medium text-foreground">
                 <CalendarRangeIcon className="size-4 text-ledger-dark" /> Rent Report
@@ -834,16 +807,17 @@ export default async function DashboardPage({
           }
         >
           {expenseHeads.length > 0 ? (
-            <div className="space-y-1 text-sm">
-              {expenseHeads.map((r) => (
-                <div key={`${r.head}-${r.code}`} className="flex items-baseline justify-between gap-3">
-                  <span className="truncate text-muted-foreground">{r.head}</span>
-                  <span className="shrink-0 font-mono font-medium tabular-nums">
-                    {`${symbolByCode.get(r.code) ?? r.code}${symbolByCode.get(r.code) || r.code ? " " : ""}${formatMoney(r.doc)}`}
-                  </span>
-                </div>
-              ))}
-            </div>
+            <CardTable
+              dense
+              columns={["Head", "Amount"]}
+              rows={expenseHeads.map((r) => ({
+                key: `${r.head}-${r.code}`,
+                cells: [
+                  r.head,
+                  `${symbolByCode.get(r.code) ?? r.code}${symbolByCode.get(r.code) || r.code ? " " : ""}${formatMoney(r.doc)}`,
+                ],
+              }))}
+            />
           ) : (
             <div className="py-1 text-sm text-muted-foreground">No expenses this year.</div>
           )}
@@ -876,10 +850,10 @@ export default async function DashboardPage({
               Not found in the chart of accounts: {floatMissing.join(", ")}.
             </div>
           ) : (
-            <div className="flex justify-between gap-2">
+            <StatRow>
               <StatCol value={money(sym(floatCurrency), floatReceived)} label="Received" />
               <StatCol value={money(sym(floatCurrency), floatSpent)} label="Spent" align="right" />
-            </div>
+            </StatRow>
           )}
         </SummaryCard>
         )}
@@ -1341,12 +1315,14 @@ async function loadDetail(
       title: "Receivables & payables",
       body: (
         <Table className="[&_td]:first:pl-5 [&_td]:last:pr-5 [&_th]:first:pl-5 [&_th]:last:pr-5">
-          <TableHeader>
+          {/* The ledger green of the cards above, so the report reads as part
+              of the card it opened from rather than a panel of its own. */}
+          <TableHeader className="bg-ledger-dark text-white [&_tr]:border-white/20">
             <TableRow className="hover:bg-transparent">
-              <TableHead>Account</TableHead>
-              <TableHead className="text-right">Debit</TableHead>
-              <TableHead className="text-right">Credit</TableHead>
-              <TableHead className="text-right">Balance</TableHead>
+              <TableHead className="text-white">Account</TableHead>
+              <TableHead className="text-right text-white">Debit</TableHead>
+              <TableHead className="text-right text-white">Credit</TableHead>
+              <TableHead className="text-right text-white">Balance</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -1360,10 +1336,13 @@ async function loadDetail(
               return (
                 <Fragment key={`${a.id}-${a.currency}`}>
                   {groupStartsAt.has(i) && (
-                    <TableRow className="hover:bg-transparent">
+                    // The country heads its group in the strong treatment: it
+                    // is the line a reader scans for. Its total closes the
+                    // group quietly underneath.
+                    <TableRow className="bg-ledger-dark hover:bg-ledger-dark">
                       <TableCell
                         colSpan={4}
-                        className="bg-muted/60 py-1.5 text-xs font-semibold uppercase tracking-wide text-foreground"
+                        className="py-1.5 text-xs font-semibold uppercase tracking-wide text-white"
                       >
                         {heading}
                       </TableCell>
@@ -1387,7 +1366,7 @@ async function loadDetail(
                     </TableCell>
                   </TableRow>
                   {sub && (
-                    <TableRow className={TABLE_TOTAL_ROW}>
+                    <TableRow className="border-t border-border bg-muted/50 font-semibold hover:bg-muted/50">
                       <TableCell className="font-medium">Total — {heading}</TableCell>
                       <TableCell className="text-right font-mono font-semibold tabular-nums">
                         {Math.abs(sub.debit) < 0.005 ? "" : money(cur, sub.debit)}

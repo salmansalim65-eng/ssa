@@ -64,14 +64,7 @@ export default async function AssetSalesPage() {
   const assetNameByAccount = new Map(
     ((assetNameRows as { account_id: string; asset_name: string }[]) ?? []).map((a) => [a.account_id, a.asset_name]),
   );
-  const assetNamesBySale = new Map<string, string>();
-  for (const l of (saleLines as { sale_id: string; fixed_asset_account_id: string }[]) ?? []) {
-    const name = assetNameByAccount.get(l.fixed_asset_account_id);
-    if (!name) continue;
-    const existing = assetNamesBySale.get(l.sale_id);
-    if (!existing) assetNamesBySale.set(l.sale_id, name);
-    else if (!existing.split(", ").includes(name)) assetNamesBySale.set(l.sale_id, `${existing}, ${name}`);
-  }
+  const saleLineRows = (saleLines as { sale_id: string; fixed_asset_account_id: string }[]) ?? [];
 
   const [journalEntriesById, accountsById] = await Promise.all([
     fetchRefs<{ id: string; status: JournalEntryStatus }>(
@@ -86,9 +79,22 @@ export default async function AssetSalesPage() {
       "accounting",
       "chart_of_accounts",
       "account_name",
-      saleRows.map((r) => r.customer_account_id),
+      [...saleRows.map((r) => r.customer_account_id), ...saleLineRows.map((l) => l.fixed_asset_account_id)],
     ),
   ]);
+
+  // A sold asset reads by its Asset Register name where it has one; a vehicle
+  // has no register row, so its ledger account's own name stands in.
+  const assetNamesBySale = new Map<string, string>();
+  for (const l of saleLineRows) {
+    const name =
+      assetNameByAccount.get(l.fixed_asset_account_id) ??
+      accountsById.get(l.fixed_asset_account_id)?.account_name;
+    if (!name) continue;
+    const existing = assetNamesBySale.get(l.sale_id);
+    if (!existing) assetNamesBySale.set(l.sale_id, name);
+    else if (!existing.split(", ").includes(name)) assetNamesBySale.set(l.sale_id, `${existing}, ${name}`);
+  }
 
   return (
     <div className="space-y-5">

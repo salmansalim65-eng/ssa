@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { PageNav } from "@/components/ui/page-nav";
 import { AssetSaleForm } from "@/components/sales/asset-sale-form";
+import { fixedAssetAccounts, type FixedAssetChartRow } from "@/lib/accounts/fixed-asset-accounts";
 import { hasPermission } from "@/lib/auth/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { fetchRefs } from "@/lib/supabase/hydrate";
@@ -29,14 +30,18 @@ export default async function EditAssetSalePage({ params }: { params: Promise<{ 
         .eq("is_active", true)
         .is("deleted_at", null)
         .order("account_name"),
+      // Every fixed asset in the chart — properties, vehicles, investments —
+      // so anything that was bought can be sold (and an existing line's
+      // account keeps a label when it is a vehicle).
       supabase
-        .schema("assets")
-        .from("assets")
-        .select("asset_name, account_id")
+        .schema("accounting")
+        .from("chart_of_accounts")
+        .select("id, account_name, parent_id, is_group, is_bank, is_cash")
         .eq("company_id", companyId)
-        .not("account_id", "is", null)
+        .eq("account_type", "asset")
+        .eq("is_active", true)
         .is("deleted_at", null)
-        .order("asset_name"),
+        .order("account_name"),
       supabase
         .schema("core")
         .from("company_currencies")
@@ -60,10 +65,7 @@ export default async function EditAssetSalePage({ params }: { params: Promise<{ 
         .maybeSingle(),
     ]);
 
-  const assetAccounts = ((assetRows as { asset_name: string; account_id: string }[]) ?? []).map((a) => ({
-    id: a.account_id,
-    account_name: a.asset_name,
-  }));
+  const assetAccounts = fixedAssetAccounts((assetRows as FixedAssetChartRow[]) ?? []);
 
   if (!sale) notFound();
 

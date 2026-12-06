@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 
 import { PageHeader } from "@/components/ui/page-header";
 import { AssetSaleForm } from "@/components/sales/asset-sale-form";
+import { fixedAssetAccounts, type FixedAssetChartRow } from "@/lib/accounts/fixed-asset-accounts";
 import { hasPermission } from "@/lib/auth/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { mapVoucherCurrencies, type RawCompanyCurrency } from "@/lib/vouchers/currencies";
@@ -28,16 +29,18 @@ export default async function NewAssetSalePage() {
         .eq("is_active", true)
         .is("deleted_at", null)
         .order("account_name"),
-      // Real fixed assets/properties from the Asset Register — the Fixed Asset
-      // picker offers these only (label = asset name, value = its ledger account).
+      // Every fixed asset in the chart — properties, vehicles, investments —
+      // so anything that was bought can be sold. The Asset Register holds
+      // property only, which used to leave vehicles out of the picker.
       supabase
-        .schema("assets")
-        .from("assets")
-        .select("asset_name, account_id")
+        .schema("accounting")
+        .from("chart_of_accounts")
+        .select("id, account_name, parent_id, is_group, is_bank, is_cash")
         .eq("company_id", companyId)
-        .not("account_id", "is", null)
+        .eq("account_type", "asset")
+        .eq("is_active", true)
         .is("deleted_at", null)
-        .order("asset_name"),
+        .order("account_name"),
       supabase
         .schema("core")
         .from("company_currencies")
@@ -54,10 +57,7 @@ export default async function NewAssetSalePage() {
         .order("name"),
     ]);
 
-  const assetAccounts = ((assetRows as { asset_name: string; account_id: string }[]) ?? []).map((a) => ({
-    id: a.account_id,
-    account_name: a.asset_name,
-  }));
+  const assetAccounts = fixedAssetAccounts((assetRows as FixedAssetChartRow[]) ?? []);
 
   const saleDay = new Date().toISOString().slice(0, 10);
   // Base-currency-first so the form defaults to the system base currency.

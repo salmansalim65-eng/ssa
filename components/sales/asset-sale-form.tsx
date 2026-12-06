@@ -53,8 +53,8 @@ export function AssetSaleForm({
   initialValues,
 }: {
   accounts: AccountOption[];
-  // Real fixed assets/properties only (each option's id is the asset's ledger
-  // account, its label the asset name) — used for the Fixed Asset picker.
+  // Every fixed asset in the chart — property, vehicle, investment — each
+  // option's id being the asset's ledger account. Feeds the Fixed Asset picker.
   assetAccounts: AccountOption[];
   currencies: CurrencyOption[];
   costCenters: CostCenterOption[];
@@ -235,7 +235,7 @@ export function AssetSaleForm({
                 <tr className="border-b bg-muted/50 text-left [&_th]:px-2 [&_th]:py-2 [&_th]:font-medium">
                   <th className="w-10">Sno</th>
                   <th className="w-44">Cost Center</th>
-                  <th className="min-w-[240px]">Fixed Asset (Property) (Cr)</th>
+                  <th className="min-w-[240px]">Fixed Asset (Cr)</th>
                   <th className="w-40">Gross</th>
                   <th className="min-w-[200px]">Remarks</th>
                   <th className="w-10" />
@@ -284,7 +284,7 @@ export function AssetSaleForm({
                               accounts={assetAccounts}
                               value={field.value}
                               onValueChange={field.onChange}
-                              placeholder="Select a property/asset"
+                              placeholder="Select a property, vehicle or asset"
                             />
                             <FormMessage />
                           </FormItem>

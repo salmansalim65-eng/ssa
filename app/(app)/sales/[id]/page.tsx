@@ -124,7 +124,7 @@ export default async function AssetSaleDetailPage({ params }: { params: Promise<
             <VoucherPager basePath="/sales" prev={neighbours.prev} next={neighbours.next} />
             <VoucherStatusBadge status={status} />
             <PrintButton />
-            {status === "draft" && canSubmit && (
+            {((status === "draft" && canSubmit) || (status === "posted" && isAdmin)) && (
               <Button asChild variant="outline" size="sm">
                 <Link href={`/sales/${sale.id}/edit`}>
                   <PencilIcon /> Edit
@@ -189,7 +189,7 @@ export default async function AssetSaleDetailPage({ params }: { params: Promise<
             <TableRow className="hover:bg-transparent">
               <TableHead className="w-10">Sno</TableHead>
               <TableHead>Cost Center</TableHead>
-              <TableHead>Fixed Asset (Property) (Cr)</TableHead>
+              <TableHead>Fixed Asset (Cr)</TableHead>
               <TableHead className="text-right">Gross</TableHead>
               <TableHead>Remarks</TableHead>
             </TableRow>

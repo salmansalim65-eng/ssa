@@ -98,7 +98,9 @@ export function AssetSaleForm({
         return;
       }
       toast.success(isEdit ? "Sale asset voucher updated" : "Sale asset voucher created");
-      router.push(`/sales/${isEdit ? voucherId : result.id}`);
+      // Editing a POSTED sale rebuilds it, which mints a new id — follow the
+      // one the action reports rather than the one this form opened with.
+      router.push(`/sales/${result.id ?? voucherId}`);
     });
   }
 

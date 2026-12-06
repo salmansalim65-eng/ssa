@@ -122,7 +122,12 @@ export function CardTable({
               key={c || i}
               className={cn(
                 "pb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground",
-                i === 0 ? "pr-2 text-left" : "px-2 text-right",
+                // The name column takes whatever is left and the figures size
+                // to their content: `w-full max-w-0` is what makes a table cell
+                // actually shrink and ellipsize. Without it the name grows to
+                // fit and pushes the figures off the edge of the card, which is
+                // what was clipping "Rs 3,000,000" down to "Rs 3,000,".
+                i === 0 ? "w-full max-w-0 pr-2 text-left" : "w-px whitespace-nowrap px-2 text-right",
                 i > 0 && "border-l border-border",
                 i === columns.length - 1 && i > 0 && "pr-0 pl-2",
               )}
@@ -141,8 +146,8 @@ export function CardTable({
                 className={cn(
                   pad,
                   i === 0
-                    ? "truncate pr-2 text-muted-foreground"
-                    : "whitespace-nowrap px-2 text-right font-mono font-medium tabular-nums",
+                    ? "w-full max-w-0 truncate pr-2 text-muted-foreground"
+                    : "w-px whitespace-nowrap px-2 text-right font-mono font-medium tabular-nums",
                   i > 0 && "border-l border-border",
                   i === r.cells.length - 1 && i > 0 && "pr-0 pl-2",
                 )}

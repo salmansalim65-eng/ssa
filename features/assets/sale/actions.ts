@@ -147,6 +147,29 @@ export async function updateAssetSale(id: string, input: AssetSaleInput) {
     .eq("id", jeId)
     .single();
   if (!je) return { error: "Voucher not found" };
+
+  // A posted journal entry cannot be changed, so a posted sale is corrected the
+  // way every other posted-editable voucher is: the admin definer removes the
+  // sale and its entry outright (returning the asset to active), and the edited
+  // values are created afresh through the same path a new sale takes. An admin
+  // creating a sale auto-posts it, so without this Edit was never reachable at
+  // all — the voucher is posted the moment it exists.
+  if (je.status === "posted") {
+    if (!(await isCurrentUserAdmin())) {
+      return { error: "Only administrators can edit a posted sale asset voucher." };
+    }
+    const { error: delErr } = await supabase
+      .schema("assets")
+      .rpc("fn_admin_delete_posted_asset_sale", { p_id: id });
+    if (delErr) return { error: delErr.message };
+
+    const created = await createAssetSale(parsed.data);
+    if ("error" in created) return { error: created.error };
+
+    revalidatePath("/sales");
+    revalidatePath("/dashboard");
+    return { success: true, id: created.id };
+  }
   if (je.status !== "draft") return { error: "Only draft vouchers can be edited" };
 
   const lines = parsed.data.lines;

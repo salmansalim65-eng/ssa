@@ -621,32 +621,45 @@ export default async function DashboardPage({
           active={selected === "balances"}
           footer={
             <div className="text-center text-xs font-medium text-muted-foreground">
-              {balanceAccountCount} account{balanceAccountCount === 1 ? "" : "s"} — click for receivables &amp; payables
+              {`${balanceAccountCount} account${balanceAccountCount === 1 ? "" : "s"} — click for receivables & payables`}
             </div>
           }
         >
           {balanceRows.length > 0 ? (
-            <div className="space-y-1 text-sm">
-              <div className="flex items-baseline justify-between gap-2 text-[10px] uppercase tracking-wide text-muted-foreground">
-                <span />
-                <span className="flex shrink-0 gap-3">
-                  <span className="w-24 text-right">Debit</span>
-                  <span className="w-24 text-right">Credit</span>
-                </span>
-              </div>
-              {balanceRows.map((b) => (
-                <div key={`${b.country}-${b.currency}`} className="flex items-baseline justify-between gap-2">
-                  <span className="truncate text-muted-foreground">
-                    {BALANCE_COUNTRY_LABEL[b.country] ?? b.country}
-                    <span className="ml-1 font-mono text-xs">{sym(b.currency) || b.currency}</span>
-                  </span>
-                  <span className="flex shrink-0 gap-3 font-mono font-medium tabular-nums">
-                    <span className="w-24 text-right">{b.debit >= 0.005 ? money("", b.debit) : "—"}</span>
-                    <span className="w-24 text-right">{b.credit >= 0.005 ? money("", b.credit) : "—"}</span>
-                  </span>
-                </div>
-              ))}
-            </div>
+            // A real table rather than flex columns: fixed widths squeezed the
+            // country out ("Unassign…") on a narrow card, and ruled columns are
+            // what make two money figures side by side readable at a glance.
+            <table className="w-full table-auto border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-border">
+                  <th className="pb-1 pr-2 text-left text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                    Country
+                  </th>
+                  <th className="border-l border-border px-2 pb-1 text-right text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                    Debit
+                  </th>
+                  <th className="border-l border-border pb-1 pl-2 text-right text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                    Credit
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {balanceRows.map((b) => (
+                  <tr key={`${b.country}-${b.currency}`}>
+                    <td className="whitespace-nowrap py-1 pr-2 text-muted-foreground">
+                      {BALANCE_COUNTRY_LABEL[b.country] ?? b.country}
+                      <span className="ml-1 font-mono text-[11px]">{sym(b.currency) || b.currency}</span>
+                    </td>
+                    <td className="whitespace-nowrap border-l border-border px-2 py-1 text-right font-mono font-medium tabular-nums">
+                      {b.debit >= 0.005 ? money("", b.debit) : <span className="text-muted-foreground">—</span>}
+                    </td>
+                    <td className="whitespace-nowrap border-l border-border py-1 pl-2 text-right font-mono font-medium tabular-nums">
+                      {b.credit >= 0.005 ? money("", b.credit) : <span className="text-muted-foreground">—</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           ) : (
             <div className="py-1 text-sm text-muted-foreground">No receivables or payables yet.</div>
           )}
@@ -1300,11 +1313,16 @@ async function loadDetail(
           a.code.localeCompare(b.code),
       );
 
-    // Currencies do not add, so each country-and-currency group carries its own
-    // subtotal and there is no grand total under the table.
+    // The country and currency head their group rather than repeating down two
+    // columns, so an account row carries only the figures. Currencies do not
+    // add, so each group closes with its own total and there is none under the
+    // table.
+    const groupStartsAt = new Set<number>();
     const groupEndsAt = new Set<number>();
     rows.forEach((r, i) => {
+      const prev = rows[i - 1];
       const next = rows[i + 1];
+      if (!prev || prev.country !== r.country || prev.currency !== r.currency) groupStartsAt.add(i);
       if (!next || next.country !== r.country || next.currency !== r.currency) groupEndsAt.add(i);
     });
     const subtotalAt = (i: number) => {
@@ -1326,8 +1344,6 @@ async function loadDetail(
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead>Account</TableHead>
-              <TableHead>Country</TableHead>
-              <TableHead>Currency</TableHead>
               <TableHead className="text-right">Debit</TableHead>
               <TableHead className="text-right">Credit</TableHead>
               <TableHead className="text-right">Balance</TableHead>
@@ -1338,10 +1354,23 @@ async function loadDetail(
               const cur = sym(a.currency) || a.currency;
               const show = (n: number) => (Math.abs(n) < 0.005 ? "" : money(cur, n));
               const sub = groupEndsAt.has(i) ? subtotalAt(i) : null;
+              const heading = `${BALANCE_COUNTRY_LABEL[a.country] ?? a.country}${
+                a.currency ? ` · ${a.currency}` : ""
+              }`;
               return (
                 <Fragment key={`${a.id}-${a.currency}`}>
+                  {groupStartsAt.has(i) && (
+                    <TableRow className="hover:bg-transparent">
+                      <TableCell
+                        colSpan={4}
+                        className="bg-muted/60 py-1.5 text-xs font-semibold uppercase tracking-wide text-foreground"
+                      >
+                        {heading}
+                      </TableCell>
+                    </TableRow>
+                  )}
                   <TableRow>
-                    <TableCell>
+                    <TableCell className="pl-8">
                       <Link
                         href={`/reports/general-ledger?accountIds=${a.id}`}
                         className="hover:underline"
@@ -1351,10 +1380,6 @@ async function loadDetail(
                         <span className="text-primary">{a.name}</span>
                       </Link>
                     </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {BALANCE_COUNTRY_LABEL[a.country] ?? a.country}
-                    </TableCell>
-                    <TableCell className="font-mono text-xs text-muted-foreground">{a.currency || "—"}</TableCell>
                     <TableCell className="text-right font-mono tabular-nums">{show(a.debit)}</TableCell>
                     <TableCell className="text-right font-mono tabular-nums">{show(a.credit)}</TableCell>
                     <TableCell className="text-right font-mono tabular-nums">
@@ -1363,9 +1388,7 @@ async function loadDetail(
                   </TableRow>
                   {sub && (
                     <TableRow className={TABLE_TOTAL_ROW}>
-                      <TableCell className="font-medium" colSpan={3}>
-                        {BALANCE_COUNTRY_LABEL[a.country] ?? a.country} — {a.currency || "no currency"}
-                      </TableCell>
+                      <TableCell className="font-medium">Total — {heading}</TableCell>
                       <TableCell className="text-right font-mono font-semibold tabular-nums">
                         {Math.abs(sub.debit) < 0.005 ? "" : money(cur, sub.debit)}
                       </TableCell>
@@ -1382,7 +1405,7 @@ async function loadDetail(
             })}
             {rows.length === 0 && (
               <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
+                <TableCell colSpan={4} className="py-10 text-center text-muted-foreground">
                   No receivables or payables yet.
                 </TableCell>
               </TableRow>

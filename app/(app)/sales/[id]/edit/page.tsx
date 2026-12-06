@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { PageNav } from "@/components/ui/page-nav";
 import { AssetSaleForm } from "@/components/sales/asset-sale-form";
 import { fixedAssetAccounts, type FixedAssetChartRow } from "@/lib/accounts/fixed-asset-accounts";
-import { hasPermission } from "@/lib/auth/permissions";
+import { hasPermission, isCurrentUserAdmin } from "@/lib/auth/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { fetchRefs } from "@/lib/supabase/hydrate";
 import { getCurrentCompanyId } from "@/lib/vouchers/engine";
@@ -78,7 +78,11 @@ export default async function EditAssetSalePage({ params }: { params: Promise<{ 
     [sale.journal_entry_id],
   );
   const status = journalEntriesById.get(sale.journal_entry_id)?.status ?? "draft";
-  if (status !== "draft") redirect(detailHref);
+  // A posted sale is editable by an admin: the update rebuilds it rather than
+  // changing the posted entry, which the database forbids. Without this an
+  // admin could never edit a sale at all, since creating one auto-posts it.
+  const canEditPosted = status === "posted" && (await isCurrentUserAdmin());
+  if (status !== "draft" && !canEditPosted) redirect(detailHref);
 
   type RawCurrency = { currencies: { id: string; code: string } | null };
   const saleDay = new Date().toISOString().slice(0, 10);

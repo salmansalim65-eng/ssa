@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 
 import Link from "next/link";
 import { Building2Icon, CalendarRangeIcon } from "lucide-react";
@@ -40,14 +40,33 @@ function today() {
   return new Date().toISOString().slice(0, 10);
 }
 
-// Each country card shows figures in that country's own currency.
+// The rent cards are per country, each in that country's own currency. The
+// Balances card is ONE card over every country: a receivable owed from a party
+// with no country used to be invisible on both of the cards it replaced, and a
+// balance kept in a third currency was added into a country's own total. So the
+// panel is not scoped to a country at all, and the card splits its rows by
+// country AND currency rather than summing across them.
 const BALANCE_PANELS = {
-  "balances-uae": { kind: "balances", ccCountry: "AE", rentCountry: "UAE", currency: "AED", label: "UAE" },
-  "balances-pk": { kind: "balances", ccCountry: "PK", rentCountry: "PK", currency: "PKR", label: "Pakistan" },
+  balances: { kind: "balances", ccCountry: "", rentCountry: "", currency: "", label: "all countries" },
   "rent-uae": { kind: "rent", ccCountry: "AE", rentCountry: "UAE", currency: "AED", label: "UAE" },
   "rent-pk": { kind: "rent", ccCountry: "PK", rentCountry: "PK", currency: "PKR", label: "Pakistan" },
 } as const;
 type PanelKey = keyof typeof BALANCE_PANELS;
+
+// The two cards this one replaced. An old link still opens the combined panel.
+const RETIRED_BALANCE_PANELS: Record<string, PanelKey> = {
+  "balances-uae": "balances",
+  "balances-pk": "balances",
+};
+
+/** Country of a balance row, or "" where the posting belongs to none. */
+const BALANCE_COUNTRY_LABEL: Record<string, string> = { AE: "UAE", PK: "Pakistan", "": "Unassigned" };
+const BALANCE_COUNTRY_ORDER: Record<string, number> = { AE: 0, PK: 1, "": 2 };
+
+/** One row of the Balances card: a country and a currency together. */
+function balanceBucketKey(country: string | null, currency: string) {
+  return `${country ?? ""}|${currency}`;
+}
 
 // Country codes are inconsistent across the app (cost centres use "AE"/"PK";
 // assets/rental use "UAE"/"PK"; a party account's own country can be either).
@@ -105,6 +124,44 @@ function computeFixedAssetAccountIds(
   return new Set(rows.filter((a) => a.linked_asset_id || underFixed(a.id)).map((a) => a.id));
 }
 
+type Supa = Awaited<ReturnType<typeof createClient>>;
+
+/** The ledger columns the Balances card and its drill-down read. */
+const BALANCE_LEDGER_COLUMNS =
+  "account_id, account_code, account_name, cost_center_country, account_type, currency_code, " +
+  "doc_debit_amount, doc_credit_amount, is_cash, is_bank, is_tenant_account, is_fixed_asset_account";
+
+/**
+ * Every posted ledger line for the company, in pages.
+ *
+ * The Balances card covers all countries, so this is no longer narrowed to the
+ * two the dashboard knows about — a receivable owed by a party with no country
+ * belongs on it too. Unnarrowed, the fetch would eventually run into the API's
+ * own row cap and the card would quietly start reading low, so it pages until a
+ * short page comes back rather than trusting one request to return everything.
+ *
+ * The columns the drill-down needs ride along here, so clicking the card
+ * reuses this fetch instead of scanning the ledger a second time.
+ */
+const LEDGER_PAGE = 1000;
+async function loadLedgerForBalances(supabase: Supa, companyId: string) {
+  const all: Record<string, unknown>[] = [];
+  for (let from = 0; ; from += LEDGER_PAGE) {
+    const { data, error } = await supabase
+      .schema("reporting")
+      .from("v_ledger_entries")
+      .select(BALANCE_LEDGER_COLUMNS)
+      .eq("company_id", companyId)
+      .order("journal_entry_id", { ascending: true })
+      .order("line_no", { ascending: true })
+      .range(from, from + LEDGER_PAGE - 1);
+    if (error || !data) break;
+    all.push(...(data as unknown as Record<string, unknown>[]));
+    if (data.length < LEDGER_PAGE) break;
+  }
+  return all;
+}
+
 export default async function DashboardPage({
   searchParams,
 }: {
@@ -143,10 +200,6 @@ export default async function DashboardPage({
     (coaCountries ?? []).map((a) => [a.id as string, (a.country as string | null) ?? null]),
   );
   const fixedAssetAccountIds = computeFixedAssetAccountIds(coaCountries ?? []);
-  const countryAccountIds = (coaCountries ?? [])
-    .filter((a) => normCountry(a.country as string | null))
-    .map((a) => a.id as string);
-
   // The Expense KHI float is a named cash box: money lands in UZMA MEEZAN BANK
   // and is spent under the KHI EXPENSE group. Resolved by name so the card
   // follows those two wherever they sit in the chart, and so renaming either
@@ -154,7 +207,7 @@ export default async function DashboardPage({
   const { bankId: floatBankId, expenseIds: floatExpenseIds } = resolveExpenseKhiAccounts(coaCountries ?? []);
 
   const [
-    { data: ledgerRows },
+    ledgerRows,
     { data: rentRows },
     { data: cashBankAccounts },
     { data: cashBankLedger },
@@ -165,21 +218,7 @@ export default async function DashboardPage({
     { data: floatBankLedger },
     { data: floatExpenseLedger },
   ] = await Promise.all([
-    supabase
-      .schema("reporting")
-      .from("v_ledger_entries")
-      // account_code / account_name are only needed by the balances drill-down,
-      // but carrying them here means the panel reuses THIS fetch instead of
-      // scanning the whole ledger a second time when a card is clicked.
-      .select(
-        "account_id, account_code, account_name, cost_center_country, account_type, doc_debit_amount, doc_credit_amount, is_cash, is_bank, is_tenant_account, is_fixed_asset_account",
-      )
-      .eq("company_id", companyId)
-      .or(
-        `cost_center_country.in.(AE,UAE,PK)${
-          countryAccountIds.length ? `,account_id.in.(${countryAccountIds.join(",")})` : ""
-        }`,
-      ),
+    loadLedgerForBalances(supabase, companyId),
     supabase
       .schema("reporting")
       .from("v_rental_income")
@@ -346,30 +385,42 @@ export default async function DashboardPage({
   // account's own debits and credits across both columns — e.g. an account with
   // a 223k debit and a 51k credit would show as 223k Dr / 51k Cr rather than its
   // 172k Dr balance.)
-  const netByCountryAccount: Record<string, Map<string, number>> = { AE: new Map(), PK: new Map() };
+  // Keyed by country AND currency: a dollar loan under Pakistan is its own row,
+  // never ten thousand added into a rupee total, and a balance belonging to no
+  // country lands under "Unassigned" rather than being dropped.
+  const netByBucketAccount = new Map<string, Map<string, number>>();
   for (const r of ledgerRows ?? []) {
+    if (isExcludedFromBalances(r) || fixedAssetAccountIds.has(r.account_id as string)) continue;
     // Attribute by cost centre, falling back to the account's own country so a
     // party account (e.g. a supplier opening balance) booked without a cost
     // centre still lands under its country. Codes are normalised (AE/UAE → AE).
     const country = normCountry(
       (r.cost_center_country as string | null) ?? coaCountryById.get(r.account_id as string),
     );
-    const m = country ? netByCountryAccount[country] : undefined;
-    if (!m) continue;
-    if (isExcludedFromBalances(r) || fixedAssetAccountIds.has(r.account_id as string)) continue;
+    const bucket = balanceBucketKey(country, (r.currency_code as string | null) ?? "");
+    const m = netByBucketAccount.get(bucket) ?? new Map<string, number>();
     const k = r.account_id as string;
     m.set(k, (m.get(k) ?? 0) + Number(r.doc_debit_amount) - Number(r.doc_credit_amount));
+    netByBucketAccount.set(bucket, m);
   }
-  const balByCountry: Record<string, { debit: number; credit: number }> = {
-    AE: { debit: 0, credit: 0 },
-    PK: { debit: 0, credit: 0 },
-  };
-  for (const country of ["AE", "PK"] as const) {
-    for (const net of netByCountryAccount[country].values()) {
-      if (net >= 0) balByCountry[country].debit += net;
-      else balByCountry[country].credit += -net;
-    }
-  }
+  // Net each account first, then place it on ONE side by its balance: an
+  // account with a net debit balance adds to Debit, a net credit balance to
+  // Credit. (Summing gross movements instead would split a single account's
+  // own debits and credits across both columns.)
+  const balanceRows = [...netByBucketAccount.entries()]
+    .map(([bucket, byAccount]) => {
+      let debit = 0;
+      let credit = 0;
+      for (const net of byAccount.values()) {
+        if (net >= 0) debit += net;
+        else credit += -net;
+      }
+      const [country, currency] = bucket.split("|");
+      return { country, currency, debit, credit, accounts: byAccount.size };
+    })
+    .filter((b) => b.debit >= 0.005 || b.credit >= 0.005)
+    .sort((a, b) => BALANCE_COUNTRY_ORDER[a.country] - BALANCE_COUNTRY_ORDER[b.country] || a.currency.localeCompare(b.currency));
+  const balanceAccountCount = balanceRows.reduce((n, b) => n + b.accounts, 0);
 
   // Rent figures in each country's own currency (document amounts), NET of the
   // agent/commission share — the owner's rent, not the gross billed to the
@@ -521,7 +572,9 @@ export default async function DashboardPage({
   const isBank = panel === "bank";
   const isCash = panel === "cash";
   const isExpense = panel === "expense-khi";
-  const selected = (panel in BALANCE_PANELS ? panel : "") as PanelKey | "";
+  const selected = (
+    panel in BALANCE_PANELS ? panel : (RETIRED_BALANCE_PANELS[panel] ?? "")
+  ) as PanelKey | "";
   // A Rent Balance is cumulative, so its drill-down opens with NO start date —
   // every invoice from the beginning up to the end of the current month. It used
   // to start at the first of the current month, which hid the earlier months
@@ -563,37 +616,40 @@ export default async function DashboardPage({
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {canReports && (
         <SummaryCard
-          title="Balances UAE"
-          href={cardHref("balances-uae")}
-          active={selected === "balances-uae"}
+          title="Balances"
+          href={cardHref("balances")}
+          active={selected === "balances"}
           footer={
-            <div className="text-center text-base font-bold tabular-nums">
-              {drCr(aed, balByCountry.AE.debit - balByCountry.AE.credit)}
+            <div className="text-center text-xs font-medium text-muted-foreground">
+              {balanceAccountCount} account{balanceAccountCount === 1 ? "" : "s"} — click for receivables &amp; payables
             </div>
           }
         >
-          <div className="flex justify-between gap-2">
-            <StatCol value={balByCountry.AE.debit ? money("", balByCountry.AE.debit) : ""} label="Debit" />
-            <StatCol value={balByCountry.AE.credit ? money("", balByCountry.AE.credit) : ""} label="Credit" align="right" />
-          </div>
-        </SummaryCard>
-        )}
-
-        {canReports && (
-        <SummaryCard
-          title="Balances PK"
-          href={cardHref("balances-pk")}
-          active={selected === "balances-pk"}
-          footer={
-            <div className="text-center text-base font-bold tabular-nums">
-              {drCr(pkr, balByCountry.PK.debit - balByCountry.PK.credit)}
+          {balanceRows.length > 0 ? (
+            <div className="space-y-1 text-sm">
+              <div className="flex items-baseline justify-between gap-2 text-[10px] uppercase tracking-wide text-muted-foreground">
+                <span />
+                <span className="flex shrink-0 gap-3">
+                  <span className="w-24 text-right">Debit</span>
+                  <span className="w-24 text-right">Credit</span>
+                </span>
+              </div>
+              {balanceRows.map((b) => (
+                <div key={`${b.country}-${b.currency}`} className="flex items-baseline justify-between gap-2">
+                  <span className="truncate text-muted-foreground">
+                    {BALANCE_COUNTRY_LABEL[b.country] ?? b.country}
+                    <span className="ml-1 font-mono text-xs">{sym(b.currency) || b.currency}</span>
+                  </span>
+                  <span className="flex shrink-0 gap-3 font-mono font-medium tabular-nums">
+                    <span className="w-24 text-right">{b.debit >= 0.005 ? money("", b.debit) : "—"}</span>
+                    <span className="w-24 text-right">{b.credit >= 0.005 ? money("", b.credit) : "—"}</span>
+                  </span>
+                </div>
+              ))}
             </div>
-          }
-        >
-          <div className="flex justify-between gap-2">
-            <StatCol value={balByCountry.PK.debit ? money("", balByCountry.PK.debit) : ""} label="Debit" />
-            <StatCol value={balByCountry.PK.credit ? money("", balByCountry.PK.credit) : ""} label="Credit" align="right" />
-          </div>
+          ) : (
+            <div className="py-1 text-sm text-muted-foreground">No receivables or payables yet.</div>
+          )}
         </SummaryCard>
         )}
 
@@ -873,6 +929,7 @@ export default async function DashboardPage({
             ledger={(ledgerRows ?? []) as unknown as BalanceLedgerRow[]}
             coaCountryById={coaCountryById}
             fixedAssetAccountIds={fixedAssetAccountIds}
+            symbolByCode={symbolByCode}
           />
         </Suspense>
       )}
@@ -935,6 +992,7 @@ async function DetailPanel({
   ledger,
   coaCountryById,
   fixedAssetAccountIds,
+  symbolByCode,
   onAccount,
 }: {
   companyId: string;
@@ -959,6 +1017,7 @@ async function DetailPanel({
   ledger: BalanceLedgerRow[];
   coaCountryById: Map<string, string | null>;
   fixedAssetAccountIds: Set<string>;
+  symbolByCode: Map<string, string>;
 }) {
   const detail = selected
     ? await loadDetail(
@@ -974,6 +1033,7 @@ async function DetailPanel({
         ledger,
         coaCountryById,
         fixedAssetAccountIds,
+        symbolByCode,
       )
     : isBank
       ? bankDetail(bankAccounts, "Bank Balances")
@@ -1152,6 +1212,7 @@ type BalanceLedgerRow = {
   account_code: string;
   account_name: string;
   cost_center_country: string | null;
+  currency_code: string | null;
   doc_debit_amount: number;
   doc_credit_amount: number;
   is_cash: boolean;
@@ -1176,99 +1237,157 @@ async function loadDetail(
   ledger: BalanceLedgerRow[],
   coaCountryById: Map<string, string | null>,
   fixedAssetAccountIds: Set<string>,
+  symbolByCode: Map<string, string>,
 ) {
   const supabase = await createClient();
   const cfg = BALANCE_PANELS[key];
+  const sym = (code: string) => symbolByCode.get(code) ?? code;
   const fmt = (n: number) => money(symbol, n);
-  // A side with no amount is left blank (not "Rs 0"), so each account reads as a
-  // single Dr or Cr figure.
-  const fmtOrBlank = (n: number) => (Math.abs(n) < 0.005 ? "" : fmt(n));
 
   if (cfg.kind === "balances") {
     // Nothing is fetched here: the page's own ledger query already covers these
-    // rows (same company, same country filter), and the account's own country
-    // and the fixed-asset set were resolved alongside it. Clicking a balances
-    // card used to repeat both, which is what made the panel slow to open.
-    const byAccount = new Map<string, { id: string; name: string; debit: number; credit: number }>();
+    // rows, and the account's own country and the fixed-asset set were resolved
+    // alongside it. Clicking the card used to repeat both, which is what made
+    // the panel slow to open.
+    //
+    // Nothing is filtered out by country either. This is the whole receivables
+    // and payables list — a party with no country used to fall through both of
+    // the country cards and appear on neither — so each row carries the country
+    // it was attributed to, and an account holding two currencies is two rows
+    // rather than one total that adds dollars into rupees.
+    type Row = {
+      id: string;
+      code: string;
+      name: string;
+      country: string;
+      currency: string;
+      debit: number;
+      credit: number;
+    };
+    const byKey = new Map<string, Row>();
     for (const r of ledger) {
-      // Same attribution as the card total: cost centre first, else the
-      // account's own country (codes normalised). Skip lines from another country.
-      const country = normCountry(
-        (r.cost_center_country as string | null) ?? coaCountryById.get(r.account_id as string),
-      );
-      if (country !== normCountry(cfg.ccCountry)) continue;
       if (isExcludedFromBalances(r) || fixedAssetAccountIds.has(r.account_id as string)) continue;
-      const k = r.account_code as string;
-      const a = byAccount.get(k) ?? { id: r.account_id as string, name: r.account_name as string, debit: 0, credit: 0 };
+      const country =
+        normCountry((r.cost_center_country as string | null) ?? coaCountryById.get(r.account_id as string)) ?? "";
+      const currency = (r.currency_code as string | null) ?? "";
+      const k = `${r.account_id}|${currency}`;
+      const a =
+        byKey.get(k) ??
+        ({
+          id: r.account_id as string,
+          code: r.account_code as string,
+          name: r.account_name as string,
+          country,
+          currency,
+          debit: 0,
+          credit: 0,
+        } satisfies Row);
       a.debit += Number(r.doc_debit_amount);
       a.credit += Number(r.doc_credit_amount);
-      byAccount.set(k, a);
+      byKey.set(k, a);
     }
     // Present each account by its net balance (one side), matching the card.
-    const rows = [...byAccount.entries()]
-      .map(([code, a]) => {
+    const rows = [...byKey.values()]
+      .map((a) => {
         const net = a.debit - a.credit;
-        return [code, { ...a, debit: net >= 0 ? net : 0, credit: net < 0 ? -net : 0, net }] as const;
+        return { ...a, debit: net >= 0 ? net : 0, credit: net < 0 ? -net : 0, net };
       })
-      .sort((a, b) => a[0].localeCompare(b[0]));
-    const totalDebit = rows.reduce((s, [, a]) => s + a.debit, 0);
-    const totalCredit = rows.reduce((s, [, a]) => s + a.credit, 0);
+      .filter((a) => Math.abs(a.net) >= 0.005)
+      .sort(
+        (a, b) =>
+          (BALANCE_COUNTRY_ORDER[a.country] ?? 99) - (BALANCE_COUNTRY_ORDER[b.country] ?? 99) ||
+          a.currency.localeCompare(b.currency) ||
+          a.code.localeCompare(b.code),
+      );
+
+    // Currencies do not add, so each country-and-currency group carries its own
+    // subtotal and there is no grand total under the table.
+    const groupEndsAt = new Set<number>();
+    rows.forEach((r, i) => {
+      const next = rows[i + 1];
+      if (!next || next.country !== r.country || next.currency !== r.currency) groupEndsAt.add(i);
+    });
+    const subtotalAt = (i: number) => {
+      const r = rows[i];
+      let debit = 0;
+      let credit = 0;
+      for (const x of rows) {
+        if (x.country !== r.country || x.currency !== r.currency) continue;
+        debit += x.debit;
+        credit += x.credit;
+      }
+      return { debit, credit };
+    };
 
     return {
-      title: `Balances — ${cfg.label}`,
+      title: "Receivables & payables",
       body: (
         <Table className="[&_td]:first:pl-5 [&_td]:last:pr-5 [&_th]:first:pl-5 [&_th]:last:pr-5">
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead>Account</TableHead>
+              <TableHead>Country</TableHead>
+              <TableHead>Currency</TableHead>
               <TableHead className="text-right">Debit</TableHead>
               <TableHead className="text-right">Credit</TableHead>
               <TableHead className="text-right">Balance</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.map(([code, a]) => {
-              const net = a.debit - a.credit;
+            {rows.map((a, i) => {
+              const cur = sym(a.currency) || a.currency;
+              const show = (n: number) => (Math.abs(n) < 0.005 ? "" : money(cur, n));
+              const sub = groupEndsAt.has(i) ? subtotalAt(i) : null;
               return (
-                <TableRow key={code}>
-                  <TableCell>
-                    <Link
-                      href={`/reports/general-ledger?accountIds=${a.id}`}
-                      className="hover:underline"
-                      title="Open ledger"
-                    >
-                      <span className="font-mono text-xs text-muted-foreground">{formatAccountCode(code)}</span>{" "}
-                      <span className="text-primary">{a.name}</span>
-                    </Link>
-                  </TableCell>
-                  <TableCell className="text-right font-mono tabular-nums">{fmtOrBlank(a.debit)}</TableCell>
-                  <TableCell className="text-right font-mono tabular-nums">{fmtOrBlank(a.credit)}</TableCell>
-                  <TableCell className="text-right font-mono tabular-nums">
-                    {fmt(Math.abs(net))} {net >= 0 ? "Dr" : "Cr"}
-                  </TableCell>
-                </TableRow>
+                <Fragment key={`${a.id}-${a.currency}`}>
+                  <TableRow>
+                    <TableCell>
+                      <Link
+                        href={`/reports/general-ledger?accountIds=${a.id}`}
+                        className="hover:underline"
+                        title="Open ledger"
+                      >
+                        <span className="font-mono text-xs text-muted-foreground">{formatAccountCode(a.code)}</span>{" "}
+                        <span className="text-primary">{a.name}</span>
+                      </Link>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {BALANCE_COUNTRY_LABEL[a.country] ?? a.country}
+                    </TableCell>
+                    <TableCell className="font-mono text-xs text-muted-foreground">{a.currency || "—"}</TableCell>
+                    <TableCell className="text-right font-mono tabular-nums">{show(a.debit)}</TableCell>
+                    <TableCell className="text-right font-mono tabular-nums">{show(a.credit)}</TableCell>
+                    <TableCell className="text-right font-mono tabular-nums">
+                      {money(cur, Math.abs(a.net))} {a.net >= 0 ? "Dr" : "Cr"}
+                    </TableCell>
+                  </TableRow>
+                  {sub && (
+                    <TableRow className={TABLE_TOTAL_ROW}>
+                      <TableCell className="font-medium" colSpan={3}>
+                        {BALANCE_COUNTRY_LABEL[a.country] ?? a.country} — {a.currency || "no currency"}
+                      </TableCell>
+                      <TableCell className="text-right font-mono font-semibold tabular-nums">
+                        {Math.abs(sub.debit) < 0.005 ? "" : money(cur, sub.debit)}
+                      </TableCell>
+                      <TableCell className="text-right font-mono font-semibold tabular-nums">
+                        {Math.abs(sub.credit) < 0.005 ? "" : money(cur, sub.credit)}
+                      </TableCell>
+                      <TableCell className="text-right font-mono font-semibold tabular-nums">
+                        {money(cur, Math.abs(sub.debit - sub.credit))} {sub.debit - sub.credit >= 0 ? "Dr" : "Cr"}
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </Fragment>
               );
             })}
             {rows.length === 0 && (
               <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={4} className="py-10 text-center text-muted-foreground">
-                  No postings for {cfg.label} yet.
+                <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
+                  No receivables or payables yet.
                 </TableCell>
               </TableRow>
             )}
           </TableBody>
-          {rows.length > 0 && (
-            <tfoot>
-              <TableRow className={TABLE_TOTAL_ROW}>
-                <TableCell className="font-medium">Total</TableCell>
-                <TableCell className="text-right font-mono font-semibold tabular-nums">{fmtOrBlank(totalDebit)}</TableCell>
-                <TableCell className="text-right font-mono font-semibold tabular-nums">{fmtOrBlank(totalCredit)}</TableCell>
-                <TableCell className="text-right font-mono font-semibold tabular-nums">
-                  {fmt(Math.abs(totalDebit - totalCredit))} {totalDebit - totalCredit >= 0 ? "Dr" : "Cr"}
-                </TableCell>
-              </TableRow>
-            </tfoot>
-          )}
         </Table>
       ),
     };

@@ -1352,11 +1352,10 @@ async function loadDetail(
                     <TableCell className="pl-8">
                       <Link
                         href={`/reports/general-ledger?accountIds=${a.id}`}
-                        className="hover:underline"
-                        title="Open ledger"
+                        className="text-primary hover:underline"
+                        title={`${formatAccountCode(a.code)} — open ledger`}
                       >
-                        <span className="font-mono text-xs text-muted-foreground">{formatAccountCode(a.code)}</span>{" "}
-                        <span className="text-primary">{a.name}</span>
+                        {a.name}
                       </Link>
                     </TableCell>
                     <TableCell className="text-right font-mono tabular-nums">{show(a.debit)}</TableCell>

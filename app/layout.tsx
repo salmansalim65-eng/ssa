@@ -38,7 +38,7 @@ export default function RootLayout({
           attribute="class"
           defaultTheme="system"
           enableSystem
-          themes={["light", "warm", "dim", "dark"]}
+          themes={["light", "grey", "dim", "dark"]}
           disableTransitionOnChange
         >
           {children}

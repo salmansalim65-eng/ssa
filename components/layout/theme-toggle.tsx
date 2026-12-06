@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
  * The workspace's appearance.
  *
  * It used to be a straight light/dark switch, which left anyone who finds a
- * screen of white cards tiring with nowhere to go but full dark. Warm and Dim
+ * screen of white cards tiring with nowhere to go but full dark. Grey and Dim
  * sit between the two: still light enough to read a ledger in daylight, but
  * off pure white, which is where the glare comes from.
  *
@@ -28,8 +28,8 @@ import { cn } from "@/lib/utils";
 const THEMES = [
   { value: "system", label: "System", hint: "Follow this device", icon: MonitorIcon, swatch: null },
   { value: "light", label: "Light", hint: "White cards, cool page", icon: SunIcon, swatch: "oklch(0.976 0.004 250)" },
-  { value: "warm", label: "Warm", hint: "Paper rather than screen", icon: PaletteIcon, swatch: "oklch(0.955 0.012 85)" },
-  { value: "dim", label: "Dim", hint: "Soft slate, least glare", icon: PaletteIcon, swatch: "oklch(0.915 0.008 255)" },
+  { value: "grey", label: "Grey", hint: "Neutral, no tint", icon: PaletteIcon, swatch: "oklch(0.945 0 0)" },
+  { value: "dim", label: "Dim", hint: "Deeper slate, least glare", icon: PaletteIcon, swatch: "oklch(0.915 0.008 255)" },
   { value: "dark", label: "Dark", hint: "Night shift", icon: MoonIcon, swatch: "oklch(0.17 0.012 258)" },
 ] as const;
 

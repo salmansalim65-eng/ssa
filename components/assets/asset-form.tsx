@@ -455,9 +455,12 @@ export function AssetForm({
                 <FormItem>
                   <FormLabel>Service Charges Rate</FormLabel>
                   <FormControl>
-                    <Input type="number" step="0.01" min="0" {...field} value={amountValue(field.value)} />
+                    <Input type="number" step="0.0001" min="0" {...field} value={amountValue(field.value)} />
                   </FormControl>
-                  <FormDescription>Per unit of area.</FormDescription>
+                  <FormDescription>
+                    Per unit of area, per year. Four decimals, so a quarter of rate × area lands on the sum the
+                    association actually bills.
+                  </FormDescription>
                   <FormMessage />
                 </FormItem>
               )}

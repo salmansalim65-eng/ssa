@@ -17,6 +17,10 @@ import { loadOutstandingRentBills } from "@/lib/rental/outstanding-bills";
 import { toAccountOptions, type RawAccountRow } from "@/lib/vouchers/account-currency";
 import { mapVoucherCurrencies, type RawCompanyCurrency } from "@/lib/vouchers/currencies";
 import { resolveExpenseKhiAccounts, type ChartAccountRow } from "@/lib/accounting/expense-khi";
+import {
+  resolveServiceChargeAccounts,
+  type ServiceChargeProperty,
+} from "@/lib/assets/service-charges";
 import { getCurrentCompanyId } from "@/lib/vouchers/engine";
 import { isPhase5VoucherType, VOUCHER_TYPE_LABELS } from "@/lib/vouchers/meta";
 import { isJournalTabType, VoucherTypeTabs } from "@/components/vouchers/voucher-type-tabs";
@@ -110,7 +114,9 @@ export default async function NewVoucherPage({
       ? supabase
           .schema("assets")
           .from("assets")
-          .select("id, country, service_charges_amount, property_tax")
+          .select(
+            "id, asset_name, country, area_sqft, service_charges_rate, service_charges_amount, service_charges_paid_to, property_tax",
+          )
           .in("id", ccAssetIds)
       : Promise.resolve({ data: [] }),
     // Options are ordered base-currency-first so each voucher form defaults its
@@ -132,6 +138,39 @@ export default async function NewVoucherPage({
     name: c.name as string,
     chargeAmount: c.asset_id ? chargeByAsset.get(c.asset_id as string) ?? 0 : 0,
   }));
+  // JV Service Charges can raise a whole quarter at once: every Dubai property
+  // with a cost centre, a rate and an unsettled quarter. The charge is a
+  // quarter of the year's, and the two accounts it posts to are resolved by
+  // name so a rename points them somewhere else without a code change.
+  const costCentreByAsset = new Map(
+    (costCenters ?? [])
+      .filter((c) => c.asset_id)
+      .map((c) => [c.asset_id as string, c.id as string]),
+  );
+  const serviceChargeProperties: ServiceChargeProperty[] = (
+    (chargeAssets ?? []) as {
+      id: string;
+      asset_name: string | null;
+      country: string | null;
+      area_sqft: number | null;
+      service_charges_rate: number | null;
+      service_charges_paid_to: string | null;
+    }[]
+  )
+    .filter((a) => a.country === "AE")
+    .map((a) => ({
+      assetId: a.id,
+      assetName: a.asset_name ?? "",
+      costCenterId: costCentreByAsset.get(a.id) ?? null,
+      areaSqft: Number(a.area_sqft ?? 0),
+      ratePerSqft: Number(a.service_charges_rate ?? 0),
+      paidTo: a.service_charges_paid_to,
+    }))
+    .sort((a, b) => a.assetName.localeCompare(b.assetName));
+  const serviceChargeAccounts = resolveServiceChargeAccounts(
+    (accounts ?? []) as { id: string; account_name: string | null }[],
+  );
+
   const tagOptions = (tagRows ?? []).map((t) => ({ id: t.id as string, name: t.name as string }));
   const khi = resolveExpenseKhiAccounts((khiChart ?? []) as ChartAccountRow[]);
   const khiExpenseAccountIds = accountOptions
@@ -298,6 +337,9 @@ export default async function NewVoucherPage({
           accounts={accountOptions}
           currencies={currencyOptions}
           costCenters={costCenterOptions}
+          serviceChargeProperties={serviceChargeProperties}
+          serviceChargeExpenseAccountId={serviceChargeAccounts.expenseId}
+          serviceChargeProvisionAccountId={serviceChargeAccounts.provisionId}
         />
       )}
       {voucherType === "multi_currency_journal" && (

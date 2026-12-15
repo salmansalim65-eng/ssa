@@ -203,6 +203,7 @@ export default async function AssetDetailPage({ params }: { params: Promise<{ id
     currentValue: asset.current_value ?? blankAmount,
     currencyId: asset.currency_id ?? "",
     serviceChargesRate: asset.service_charges_rate ?? blankAmount,
+    serviceChargesPaidTo: asset.service_charges_paid_to ?? "",
     propertyTax: asset.property_tax ?? blankAmount,
     titleDeedValue: asset.title_deed_value ?? blankAmount,
     otherCharges: asset.other_charges ?? blankAmount,

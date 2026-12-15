@@ -227,7 +227,7 @@ export default async function ServiceChargesReportPage() {
                   {r.area ? `${r.area.toLocaleString()} ${r.areaUnit}` : "—"}
                 </TableCell>
                 <TableCell className="text-right font-mono tabular-nums text-muted-foreground">
-                  {r.rate ? r.rate.toFixed(2) : "—"}
+                  {r.rate ? r.rate.toFixed(4) : "—"}
                 </TableCell>
                 <TableCell className="text-right font-mono tabular-nums">{money(r.quarter)}</TableCell>
                 <TableCell className="text-right font-mono tabular-nums text-muted-foreground">{money(r.annual)}</TableCell>

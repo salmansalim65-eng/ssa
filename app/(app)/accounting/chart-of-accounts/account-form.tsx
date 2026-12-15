@@ -821,7 +821,7 @@ export function AccountForm({
                       <FormItem>
                         <FormLabel>Service charges rate</FormLabel>
                         <FormControl>
-                          <Input type="number" step="0.01" {...field} value={amountValue(field.value)} />
+                          <Input type="number" step="0.0001" {...field} value={amountValue(field.value)} />
                         </FormControl>
                         <FormDescription>Per unit of area.</FormDescription>
                         <FormMessage />

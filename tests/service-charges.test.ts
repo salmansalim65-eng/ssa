@@ -38,13 +38,37 @@ describe("quarterPeriod", () => {
 });
 
 describe("quarterlyCharge", () => {
-  // The five units whose Mollak statements are on file, to the fils.
+  // All nine Dubai units, against the sum Mollak actually billed for 2026. The
+  // rate is held to four decimals precisely so these land: at two it was out by
+  // 1.41 a quarter across the nine, which is what the provision would be wrong
+  // by. Two of the nine still round a single fils high, which is the floor of
+  // what a per-foot rate can do and what makes a generated line editable.
   it("lands on what the association actually bills", () => {
-    expect(quarterlyCharge(454, 13.98)).toBe(1586.73); // 305 — Mollak 1,586.82
-    expect(quarterlyCharge(491, 10.44)).toBe(1281.51); // 106 — Mollak 1,281.57
-    expect(quarterlyCharge(496, 14.01)).toBe(1737.24); // 607 — Mollak 1,736.85
-    expect(quarterlyCharge(803, 9.28)).toBe(1862.96); // G09 — Mollak 1,863.04
-    expect(quarterlyCharge(489, 10.5)).toBe(1283.63); // 206 — Mollak 1,283.47
+    expect(quarterlyCharge(491, 10.4405)).toBe(1281.57); // 106 AYYAN
+    expect(quarterlyCharge(489, 10.4987)).toBe(1283.47); // 206 AYYAN
+    expect(quarterlyCharge(525, 15.4087)).toBe(2022.39); // 213 SHAMAL
+    expect(quarterlyCharge(472, 14.0087)).toBe(1653.03); // 214 ROSE-1
+    expect(quarterlyCharge(485, 10.2873)).toBe(1247.34); // 218 X-17
+    expect(quarterlyCharge(454, 13.9808)).toBe(1586.82); // 305 EMIRATES GARDEN
+    expect(quarterlyCharge(803, 9.2804)).toBe(1863.04); // G09 SEASON
+  });
+
+  it("is within a fils where a per-foot rate cannot land exactly", () => {
+    expect(quarterlyCharge(1390, 14.1787)).toBe(4927.1); // 501 — Mollak 4,927.09
+    expect(quarterlyCharge(496, 14.0069)).toBe(1736.86); // 607 — Mollak 1,736.85
+  });
+
+  it("keeps the nine within a fils of the quarter Mollak bills in total", () => {
+    const UNITS: [number, number][] = [
+      [491, 10.4405], [489, 10.4987], [525, 15.4087], [472, 14.0087], [485, 10.2873],
+      [454, 13.9808], [1390, 14.1787], [496, 14.0069], [803, 9.2804],
+    ];
+    const generated = UNITS.reduce((sum, [area, rate]) => sum + quarterlyCharge(area, rate), 0);
+    const billed = 17601.6;
+    // Rounded before comparing: nine floating-point sums leave a tail that has
+    // nothing to do with the figure being tested.
+    const off = Math.round(Math.abs(generated - billed) * 100) / 100;
+    expect(off).toBeLessThanOrEqual(0.02);
   });
 
   it("is nothing without an area or a rate", () => {
@@ -83,8 +107,8 @@ describe("what is already settled", () => {
 
 describe("generateQuarterLines", () => {
   const PROPERTIES: ServiceChargeProperty[] = [
-    { assetId: "a", assetName: "305 EMIRATES GARDEN", costCenterId: "cc-a", areaSqft: 454, ratePerSqft: 13.98, paidTo: "2026-12-31" },
-    { assetId: "b", assetName: "607 CRECENT IMPZ", costCenterId: "cc-b", areaSqft: 496, ratePerSqft: 14.01, paidTo: "2026-12-31" },
+    { assetId: "a", assetName: "305 EMIRATES GARDEN", costCenterId: "cc-a", areaSqft: 454, ratePerSqft: 13.9808, paidTo: "2026-12-31" },
+    { assetId: "b", assetName: "607 CRECENT IMPZ", costCenterId: "cc-b", areaSqft: 496, ratePerSqft: 14.0069, paidTo: "2026-12-31" },
     { assetId: "c", assetName: "NO COST CENTRE", costCenterId: null, areaSqft: 500, ratePerSqft: 10, paidTo: null },
     { assetId: "d", assetName: "NO RATE", costCenterId: "cc-d", areaSqft: 500, ratePerSqft: 0, paidTo: null },
   ];
@@ -94,10 +118,10 @@ describe("generateQuarterLines", () => {
     expect(lines).toHaveLength(2);
     expect(lines[0]).toEqual({
       costCenterId: "cc-a",
-      amount: 1586.73,
+      amount: 1586.82,
       periodFrom: "2027-01-01",
       periodTill: "2027-03-31",
-      remarks: "Q1 2027 service charge · 454 sqft @ 13.98",
+      remarks: "Q1 2027 service charge · 454 sqft @ 13.9808",
     });
   });
 

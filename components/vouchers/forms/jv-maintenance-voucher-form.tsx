@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { AlertCircleIcon, FileTextIcon, ListPlusIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { AlertCircleIcon, CalendarRangeIcon, FileTextIcon, ListPlusIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -35,6 +35,14 @@ import {
   buildAccountCurrency,
 } from "@/lib/vouchers/account-currency";
 import { blankAmount, amountValue } from "@/lib/forms/amount";
+import {
+  firstUnsettledQuarter,
+  generateQuarterLines,
+  quarterLabel,
+  QUARTERS,
+  type Quarter,
+  type ServiceChargeProperty,
+} from "@/lib/assets/service-charges";
 import {
   createJvMaintenanceVoucher,
   updateJvMaintenanceVoucher,
@@ -75,12 +83,19 @@ export function JvMaintenanceVoucherForm({
   costCenters,
   voucherId,
   initialValues,
+  serviceChargeProperties,
+  serviceChargeExpenseAccountId,
+  serviceChargeProvisionAccountId,
 }: {
   accounts: AccountOption[];
   currencies: CurrencyOption[];
   costCenters: CostCenterOption[];
   voucherId?: string;
   initialValues?: JvMaintenanceVoucherFormValues;
+  /** Dubai properties a whole quarter can be raised for. Absent when editing. */
+  serviceChargeProperties?: ServiceChargeProperty[];
+  serviceChargeExpenseAccountId?: string | null;
+  serviceChargeProvisionAccountId?: string | null;
 }) {
   const router = useRouter();
   const isEdit = !!voucherId;
@@ -101,6 +116,67 @@ export function JvMaintenanceVoucherForm({
   const rateById = new Map(currencies.map((c) => [c.id, c.rate ?? 1] as const));
 
   const { fields, append, remove } = useFieldArray({ control: form.control, name: "lines" });
+
+  // Raising a quarter for every Dubai property, rather than nine rows by hand.
+  // The quarter offered is the first one nothing has been settled to — the
+  // agent paid Dubai's charges to the end of 2026, so that is Q1 2027 — and a
+  // property already settled past the chosen quarter is left out with a reason
+  // rather than silently charged twice.
+  const canGenerate =
+    !isEdit &&
+    (serviceChargeProperties?.length ?? 0) > 0 &&
+    !!serviceChargeExpenseAccountId &&
+    !!serviceChargeProvisionAccountId;
+  const settledTo = (serviceChargeProperties ?? [])
+    .map((p) => p.paidTo)
+    .filter((d): d is string => !!d)
+    .sort()
+    .at(-1) ?? null;
+  const suggested = firstUnsettledQuarter(settledTo);
+  const [genYear, setGenYear] = useState(suggested.year);
+  const [genQuarter, setGenQuarter] = useState<Quarter>(suggested.quarter);
+  const [genNote, setGenNote] = useState<string | null>(null);
+
+  function generateQuarter() {
+    const { lines, skipped } = generateQuarterLines(serviceChargeProperties ?? [], genYear, genQuarter);
+    if (lines.length === 0) {
+      setGenNote(null);
+      toast.error(
+        skipped.length > 0
+          ? `Nothing to raise for ${quarterLabel(genYear, genQuarter)} — ${skipped[0].reason}.`
+          : `Nothing to raise for ${quarterLabel(genYear, genQuarter)}.`,
+      );
+      return;
+    }
+    const period = { from: lines[0].periodFrom, till: lines[0].periodTill };
+    form.setValue(
+      "lines",
+      lines.map((l) => ({
+        costCenterId: l.costCenterId,
+        debitAccountId: serviceChargeExpenseAccountId!,
+        creditAccountId: serviceChargeProvisionAccountId!,
+        amount: l.amount,
+        periodFrom: l.periodFrom,
+        periodTill: l.periodTill,
+        remarks: l.remarks,
+      })),
+      { shouldValidate: true },
+    );
+    if (!form.getValues("narration")) {
+      form.setValue("narration", `Dubai service charges — ${quarterLabel(genYear, genQuarter)}`);
+    }
+    // The entry is dated the first day of the quarter it charges for, which is
+    // when the association raises its own invoice.
+    form.setValue("entryDate", period.from, { shouldValidate: true });
+    applyAccountCurrency(serviceChargeExpenseAccountId!);
+    setGenNote(
+      skipped.length > 0
+        ? `${lines.length} raised. Left out: ${skipped.map((x) => `${x.assetName} (${x.reason})`).join(", ")}.`
+        : `${lines.length} properties raised for ${quarterLabel(genYear, genQuarter)}.`,
+    );
+    toast.success(`${quarterLabel(genYear, genQuarter)} raised — check each line against the invoice.`);
+  }
+
   const watchedLines = useWatch({ control: form.control, name: "lines" });
   const currencyId = useWatch({ control: form.control, name: "currencyId" });
   const total = (watchedLines ?? []).reduce((sum, l) => sum + (Number(l?.amount) || 0), 0);
@@ -229,6 +305,51 @@ export function JvMaintenanceVoucherForm({
         </FormSection>
 
         {/* Line entries */}
+        {canGenerate && (
+          <FormSection
+            title="Raise a quarter"
+            description="Fills one line per Dubai property from its own rate — a quarter of the year's charge. Check each against the association's invoice before posting; the figure they billed wins."
+            icon={CalendarRangeIcon}
+          >
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="grid gap-1.5">
+                <FormLabel>Year</FormLabel>
+                <Input
+                  type="number"
+                  className="w-28"
+                  value={genYear}
+                  onChange={(e) => setGenYear(Number(e.target.value) || suggested.year)}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <FormLabel>Quarter</FormLabel>
+                <Select value={String(genQuarter)} onValueChange={(v) => setGenQuarter(Number(v) as Quarter)}>
+                  <SelectTrigger className="w-36">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {QUARTERS.map((q) => (
+                      <SelectItem key={q} value={String(q)}>
+                        {quarterLabel(genYear, q)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button type="button" variant="outline" onClick={generateQuarter}>
+                <ListPlusIcon /> Raise {quarterLabel(genYear, genQuarter)}
+              </Button>
+              {settledTo && (
+                <p className="text-xs text-muted-foreground">
+                  Paid by the agent to <span className="font-medium text-foreground">{settledTo}</span> — quarters
+                  ending on or before it are not raised again.
+                </p>
+              )}
+            </div>
+            {genNote && <p className="mt-2 text-xs text-muted-foreground">{genNote}</p>}
+          </FormSection>
+        )}
+
         <FormSection
           title="Service charge entries"
           description="Each row posts a balanced debit / credit pair for the given amount."

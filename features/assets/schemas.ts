@@ -17,6 +17,8 @@ export const assetSchema = z.object({
   currentValue: z.coerce.number().nonnegative(),
   currencyId: z.string().uuid().optional().or(z.literal("")),
   serviceChargesRate: z.coerce.number().nonnegative(),
+  /** How far service charges are settled; quarters ending on or before it are not raised again. */
+  serviceChargesPaidTo: z.string().date("Enter a valid date").optional().or(z.literal("")),
   propertyTax: z.coerce.number().nonnegative().default(0),
   titleDeedValue: z.coerce.number().nonnegative(),
   otherCharges: z.coerce.number().nonnegative(),

@@ -473,8 +473,30 @@ export function AssetForm({
                   tabIndex={-1}
                 />
               </FormControl>
-              <FormDescription>Rate × area, calculated automatically.</FormDescription>
+              <FormDescription>
+                Rate × area, calculated automatically — the year&apos;s charge.
+                {serviceChargesAmount > 0 && (
+                  <> A quarter of it is {(Math.round((serviceChargesAmount / 4) * 100) / 100).toLocaleString()}.</>
+                )}
+              </FormDescription>
             </FormItem>
+            <FormField
+              control={form.control}
+              name="serviceChargesPaidTo"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Service Charges Paid To</FormLabel>
+                  <FormControl>
+                    <Input type="date" {...field} value={field.value ?? ""} />
+                  </FormControl>
+                  <FormDescription>
+                    Settled up to this date. A quarter ending on or before it is not raised again — Dubai&apos;s were
+                    paid by the holiday-home agent to 31 Dec 2026.
+                  </FormDescription>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
           </>
         )}
         {country === "PK" && (

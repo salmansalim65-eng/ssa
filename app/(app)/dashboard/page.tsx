@@ -24,6 +24,10 @@ import {
   EXPENSE_KHI_EXPENSE_GROUP,
   resolveExpenseKhiAccounts,
 } from "@/lib/accounting/expense-khi";
+import {
+  quarterlyCharge,
+  resolveServiceChargeAccounts,
+} from "@/lib/assets/service-charges";
 import { getCurrentCompanyId } from "@/lib/vouchers/engine";
 import { hasPermission } from "@/lib/auth/permissions";
 import { isRentOverdue } from "@/lib/rental/overdue";
@@ -569,6 +573,51 @@ export default async function DashboardPage({
   }
   const onAccount = await loadOnAccountRent(companyId, tenantAccounts);
 
+  // Dubai's upkeep charge, read the way the Service Charges report reads it:
+  // the master says what a quarter costs, and the provision says what is still
+  // owed on what has been charged.
+  const { data: dubaiAssets } = await supabase
+    .schema("assets")
+    .from("assets")
+    .select("id, area_sqft, service_charges_rate, service_charges_paid_to")
+    .eq("company_id", companyId)
+    .eq("country", "AE")
+    .is("deleted_at", null);
+  const serviceCharge = (() => {
+    const rows = (dubaiAssets ?? []) as {
+      area_sqft: number | null;
+      service_charges_rate: number | null;
+      service_charges_paid_to: string | null;
+    }[];
+    const quarter = rows.reduce(
+      (sum, a) => sum + quarterlyCharge(Number(a.area_sqft ?? 0), Number(a.service_charges_rate ?? 0)),
+      0,
+    );
+    const { provisionId } = resolveServiceChargeAccounts(
+      (coaCountries ?? []) as { id: string; account_name: string | null }[],
+    );
+    // Owed is the provision's own balance: raised by a credit, paid down by a
+    // debit. Read from the ledger the page already has rather than fetched again.
+    const owed = provisionId
+      ? round2card(
+          (ledgerRows ?? []).reduce(
+            (sum, r) =>
+              r.account_id === provisionId
+                ? sum + Number(r.doc_credit_amount) - Number(r.doc_debit_amount)
+                : sum,
+            0,
+          ),
+        )
+      : 0;
+    // The furthest any property is settled to — what the card says it is paid to.
+    const paidTo = rows
+      .map((a) => a.service_charges_paid_to)
+      .filter((d): d is string => !!d)
+      .sort()
+      .at(-1) ?? null;
+    return { count: rows.length, quarter: round2card(quarter), annual: round2card(quarter * 4), owed, paidTo };
+  })();
+
   const isBank = panel === "bank";
   const isCash = panel === "cash";
   const isExpense = panel === "expense-khi";
@@ -714,7 +763,7 @@ export default async function DashboardPage({
         )}
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         {canReports && (
         <SummaryCard
           title="Bank"
@@ -756,6 +805,39 @@ export default async function DashboardPage({
           ) : (
             <div className="py-1 text-sm text-muted-foreground">No cash accounts yet.</div>
           )}
+        </SummaryCard>
+        )}
+
+        {canReports && serviceCharge.count > 0 && (
+        <SummaryCard
+          title="Service Charges"
+          href="/reports/service-charges"
+          footer={
+            <div className="text-center text-xs font-medium text-muted-foreground">
+              {serviceCharge.paidTo
+                ? `${serviceCharge.count} properties — paid to ${formatDate(serviceCharge.paidTo)}`
+                : `${serviceCharge.count} propert${serviceCharge.count === 1 ? "y" : "ies"} — click for detail`}
+            </div>
+          }
+        >
+          <CardTable
+            columns={["Dubai", "AED"]}
+            rows={[
+              { key: "quarter", cells: ["Per quarter", money(aed, serviceCharge.quarter)] },
+              { key: "annual", cells: ["Per year", money(aed, serviceCharge.annual)] },
+              {
+                key: "owed",
+                cells: [
+                  "Owed",
+                  serviceCharge.owed >= 0.005 ? (
+                    <span className="text-destructive">{money(aed, serviceCharge.owed)}</span>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  ),
+                ],
+              },
+            ]}
+          />
         </SummaryCard>
         )}
 

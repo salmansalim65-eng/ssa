@@ -3,7 +3,21 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import type { Database } from "@/types/database.types";
 
-const PUBLIC_PATHS = ["/login", "/reset-password", "/auth/callback"];
+const PUBLIC_PATHS = [
+  "/login",
+  "/reset-password",
+  "/auth/callback",
+  // The Class Notes MCP server and its OAuth endpoints: called by ChatGPT, not
+  // a signed-in browser. They check their own sealed tokens.
+  "/api/class-notes/",
+  "/.well-known/oauth-",
+];
+
+// The Class Notes connect page carries ChatGPT's OAuth request in its query, so
+// the way back after signing in keeps it; any other page goes back by path.
+const CONNECT_PATH = "/class-notes/connect";
+const nextOf = (url: URL) =>
+  url.pathname.startsWith(CONNECT_PATH) ? url.pathname + url.search : url.pathname;
 
 // App-level session timeouts (the native Supabase controls are a Pro-plan
 // feature). Two tracking cookies bound the session:
@@ -75,7 +89,8 @@ export async function updateSession(request: NextRequest) {
     if (timedOut) {
       const url = request.nextUrl.clone();
       url.pathname = "/login";
-      url.searchParams.set("next", request.nextUrl.pathname);
+      url.search = "";
+      url.searchParams.set("next", nextOf(request.nextUrl));
       url.searchParams.set("reason", "timeout");
       const timeoutResponse = NextResponse.redirect(url);
       for (const cookie of request.cookies.getAll()) {
@@ -90,13 +105,22 @@ export async function updateSession(request: NextRequest) {
   if (!user && !isPublicPath) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
-    url.searchParams.set("next", request.nextUrl.pathname);
+    url.search = "";
+    url.searchParams.set("next", nextOf(request.nextUrl));
     return NextResponse.redirect(url);
   }
 
   if (user && request.nextUrl.pathname === "/login") {
     const url = request.nextUrl.clone();
-    url.pathname = "/dashboard";
+    const next = request.nextUrl.searchParams.get("next") ?? "";
+    url.search = "";
+    if (next.startsWith(CONNECT_PATH + "?") || next === CONNECT_PATH) {
+      const target = new URL(next, request.nextUrl.origin);
+      url.pathname = target.pathname;
+      url.search = target.search;
+    } else {
+      url.pathname = "/dashboard";
+    }
     const dashboardResponse = NextResponse.redirect(url);
     stampSession(dashboardResponse, sessStart || now, now);
     return dashboardResponse;

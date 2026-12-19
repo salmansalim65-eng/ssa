@@ -31,6 +31,7 @@ import {
   BadgeDollarSignIcon,
   CalendarRangeIcon,
   TagsIcon,
+  NotebookPenIcon,
 } from "lucide-react";
 
 export interface NavItem {
@@ -56,6 +57,10 @@ export const navSections: NavSection[] = [
       { label: "My Dashboard", href: "/my-dashboard", icon: LayoutGridIcon, module: "dashboard" },
       { label: "Dashboard", href: "/dashboard", icon: LayoutDashboardIcon, module: "dashboard" },
     ],
+  },
+  {
+    label: "Class Notes",
+    items: [{ label: "Class Notes", href: "/class-notes", icon: NotebookPenIcon, module: "class_notes" }],
   },
   {
     label: "Assets",

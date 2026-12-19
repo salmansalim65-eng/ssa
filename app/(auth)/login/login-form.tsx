@@ -17,7 +17,7 @@ import {
 import { signIn } from "@/features/auth/actions";
 import { loginSchema, type LoginInput } from "@/features/auth/schemas";
 
-export function LoginForm() {
+export function LoginForm({ next }: { next?: string }) {
   const [isPending, startTransition] = useTransition();
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -29,7 +29,7 @@ export function LoginForm() {
   function onSubmit(values: LoginInput) {
     setFormError(null);
     startTransition(async () => {
-      const result = await signIn(values);
+      const result = await signIn(values, next);
       if (result?.error) setFormError(result.error);
     });
   }

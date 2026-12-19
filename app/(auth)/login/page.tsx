@@ -4,9 +4,9 @@ import { LoginForm } from "./login-form";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ reason?: string }>;
+  searchParams: Promise<{ reason?: string; next?: string }>;
 }) {
-  const { reason } = await searchParams;
+  const { reason, next } = await searchParams;
   const timedOut = reason === "timeout";
 
   return (
@@ -20,7 +20,7 @@ export default async function LoginPage({
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <LoginForm />
+        <LoginForm next={typeof next === "string" ? next : undefined} />
       </CardContent>
     </Card>
   );

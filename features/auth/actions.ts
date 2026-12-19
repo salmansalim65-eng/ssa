@@ -13,7 +13,14 @@ import {
   type RequestPasswordResetInput,
 } from "./schemas";
 
-export async function signIn(input: LoginInput) {
+/** Where a sign-in may send the person back to: only the Class Notes connect
+ * page (ChatGPT's OAuth request), else the dashboard. Never another site. */
+function safeNext(next: unknown) {
+  if (typeof next !== "string" || next.length > 4000) return "/dashboard";
+  return next === "/class-notes/connect" || next.startsWith("/class-notes/connect?") ? next : "/dashboard";
+}
+
+export async function signIn(input: LoginInput, next?: string) {
   const parsed = loginSchema.safeParse(input);
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Invalid input" };
@@ -34,7 +41,7 @@ export async function signIn(input: LoginInput) {
   const { error } = await supabase.auth.signInWithPassword({ email, password: parsed.data.password });
   if (error) return { error: "Invalid username or password" };
 
-  redirect("/dashboard");
+  redirect(safeNext(next));
 }
 
 export async function signOut() {

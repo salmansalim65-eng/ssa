@@ -4,17 +4,18 @@ import { hasPermission } from "@/lib/auth/permissions";
 import { requireUser } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import type { ClassData } from "./[id]/class-editor";
-import { NotebookView, type ListRow } from "./notebook-view";
+import { NotebookView, type ListRow, type SearchHit } from "./notebook-view";
 
 export const metadata = { title: "Class Notes" };
 
 /**
- * Class Notes as a notebook (OneNote-like): a coloured tab per course along the
- * top; the chosen course's classes down the right, the chosen one marked; and
- * the chosen class in the middle — title, date and its notes topic by topic.
+ * Class Notes as a notebook (OneNote-like): the course is the notebook (picked
+ * at the top left), its classes are the coloured tabs along the top, the chosen
+ * class's topics are the pages down the right, and the chosen topic's notes
+ * alone fill the middle.
  */
 
-type Search = { course?: string; class?: string; q?: string };
+type Search = { course?: string; class?: string; topic?: string; q?: string };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const like = (s: string) => `%${s.replace(/[%_\\]/g, (c) => "\\" + c)}%`;
 
@@ -50,28 +51,41 @@ export default async function ClassNotesPage({ searchParams }: { searchParams: P
   const courseId =
     asked?.course_id ??
     (courses.some((c) => c.id === sp.course) ? sp.course! : (latest?.course_id ?? courses[0]?.id ?? ""));
-  let pages = classes.filter((c) => c.course_id === courseId);
+  const pages = classes.filter((c) => c.course_id === courseId);
 
-  if (q && pages.length) {
+  // A search lists the matching pages (topics) of this course's classes.
+  let hits: SearchHit[] | null = null;
+  if (q) {
     const ids = pages.map((p) => p.id);
-    const [byTopic, byNote] = await Promise.all([
-      db.from("class_topics").select("class_id").in("class_id", ids).ilike("title", like(q)),
-      db
-        .from("class_note_items")
-        .select("topic:class_topics!inner(class_id)")
-        .in("topic.class_id", ids)
-        .ilike("body", like(q))
-        .limit(2000),
-    ]);
-    const hit = new Set([
-      ...(byTopic.data ?? []).map((r) => r.class_id as string),
-      ...((byNote.data ?? []) as unknown as { topic: { class_id: string } }[]).map((r) => r.topic.class_id),
-    ]);
-    const ql = q.toLowerCase();
-    pages = pages.filter((p) => hit.has(p.id) || p.title.toLowerCase().includes(ql));
+    const title = new Map(pages.map((p) => [p.id, p.title]));
+    const [byTopic, byNote, topicsOfTitled] = ids.length
+      ? await Promise.all([
+          db.from("class_topics").select("id, title, class_id").in("class_id", ids).ilike("title", like(q)).limit(200),
+          db
+            .from("class_note_items")
+            .select("topic:class_topics!inner(id, title, class_id)")
+            .in("topic.class_id", ids)
+            .ilike("body", like(q))
+            .limit(500),
+          db
+            .from("class_topics")
+            .select("id, title, class_id")
+            .in("class_id", pages.filter((p) => p.title.toLowerCase().includes(q.toLowerCase())).map((p) => p.id))
+            .limit(200),
+        ])
+      : [{ data: [] }, { data: [] }, { data: [] }];
+    const seen = new Set<string>();
+    hits = [
+      ...((byTopic.data ?? []) as { id: string; title: string; class_id: string }[]),
+      ...((byNote.data ?? []) as unknown as { topic: { id: string; title: string; class_id: string } }[]).map((r) => r.topic),
+      ...((topicsOfTitled.data ?? []) as { id: string; title: string; class_id: string }[]),
+    ]
+      .filter((t) => !seen.has(t.id) && seen.add(t.id))
+      .map((t) => ({ classId: t.class_id, classTitle: title.get(t.class_id) ?? "", topicId: t.id, topicTitle: t.title }));
   }
 
   const selectedId = asked && asked.course_id === courseId ? asked.id : pages[0]?.id;
+  const topicId = UUID.test(sp.topic ?? "") ? sp.topic : undefined;
 
   let selected: ClassData | null = null;
   if (selectedId) {
@@ -101,6 +115,8 @@ export default async function ClassNotesPage({ searchParams }: { searchParams: P
       pages={pages}
       selectedId={selectedId}
       selected={selected}
+      topicId={topicId}
+      hits={hits}
       q={q}
       canCreate={canCreate}
       canEdit={canEdit}

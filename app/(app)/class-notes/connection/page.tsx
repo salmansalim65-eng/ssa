@@ -7,7 +7,8 @@ import { hasPermission } from "@/lib/auth/permissions";
 import { formatDate } from "@/lib/format";
 import { MCP_PATH, originOf } from "@/lib/class-notes/oauth";
 import { createClient } from "@/lib/supabase/server";
-import { CopyUrl, StopButton } from "./parts";
+import { requireUser } from "@/lib/auth/session";
+import { CopyUrl, SaraLinkForm, StopButton } from "./parts";
 
 export const metadata = { title: "Sara connection" };
 
@@ -20,12 +21,19 @@ const when = (iso: string | null) => {
 export default async function ConnectionPage() {
   if (!(await hasPermission("class_notes", "view"))) notFound();
   const url = `${originOf(await headers())}${MCP_PATH}`;
+  const user = await requireUser();
   const { data: tokens } = await (await createClient())
     .schema("core")
     .from("class_ai_tokens")
     .select("id, name, can_write, created_at, last_used_at, revoked_at")
     .order("created_at", { ascending: false })
     .limit(50);
+  const { data: prefs } = await (await createClient())
+    .schema("core")
+    .from("class_notes_prefs")
+    .select("sara_chat_url")
+    .eq("user_id", user.id)
+    .maybeSingle();
 
   return (
     <div className="max-w-3xl space-y-5">
@@ -54,6 +62,15 @@ export default async function ConnectionPage() {
           text is kept; no audio. Connecting does not give Sara the class&apos;s audio by itself: the class must reach
           Sara through the chat (voice or text).
         </p>
+      </section>
+
+      <section id="sara-link" className="space-y-2 rounded-lg border bg-card p-4 shadow-xs">
+        <h2 className="font-semibold">Sara chat link</h2>
+        <p className="text-sm text-muted-foreground">
+          Open your private Sara chat in ChatGPT, copy its link from the address bar and paste it here. &quot;Sara se
+          baat karein&quot; on a class opens it in a new tab; start the voice there yourself.
+        </p>
+        <SaraLinkForm initial={(prefs?.sara_chat_url as string | null) ?? ""} />
       </section>
 
       <section className="rounded-lg border bg-card shadow-xs">

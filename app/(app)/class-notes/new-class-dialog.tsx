@@ -24,7 +24,16 @@ const today = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-export function NewClassDialog({ courses, defaultCourse }: { courses: string[]; defaultCourse?: string }) {
+export function NewClassDialog({
+  courses,
+  defaultCourse,
+  compact,
+}: {
+  courses: string[];
+  defaultCourse?: string;
+  /** a "+" tab after the class tabs */
+  compact?: boolean;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
@@ -51,9 +60,15 @@ export function NewClassDialog({ courses, defaultCourse }: { courses: string[]; 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="sm" className="w-full">
-          <PlusIcon /> New class
-        </Button>
+        {compact ? (
+          <Button size="sm" variant="outline" className="mb-px shrink-0 rounded-b-none" aria-label="New class" title="New class">
+            <PlusIcon />
+          </Button>
+        ) : (
+          <Button size="sm" className="w-full">
+            <PlusIcon /> New class
+          </Button>
+        )}
       </DialogTrigger>
       <DialogContent>
         <form onSubmit={submit} className="space-y-4">

@@ -78,6 +78,7 @@ export function ClassEditor({
   canDelete,
   saraUrl,
   accent,
+  topicId,
 }: {
   data: ClassData;
   courses: string[];
@@ -86,13 +87,16 @@ export function ClassEditor({
   /** the person's own Sara chat; null until they save it on Sara connection */
   saraUrl: string | null;
   accent?: string;
+  /** the topic (page) to show; the first one when not given */
+  topicId?: string;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const editable = canEdit && data.status === "draft";
   const [editHead, setEditHead] = useState(false);
   const [head, setHead] = useState({ course: data.course, title: data.title, class_date: data.class_date });
-  const [newTopic, setNewTopic] = useState("");
+  const pageIndex = Math.max(0, data.topics.findIndex((t) => t.id === topicId));
+  const page = data.topics[pageIndex];
   const flagged = data.topics.reduce((n, t) => n + t.items.filter((i) => i.needs_verification).length, 0);
 
   const run = (fn: () => Promise<{ error?: string }>, done?: () => void) =>
@@ -152,11 +156,10 @@ export function ClassEditor({
         ) : (
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <h1 className="border-b pb-1 text-2xl font-medium tracking-wide sm:text-3xl" dir="auto">
-                {data.title}
-              </h1>
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="text-sm text-muted-foreground">{dmy(data.class_date)}</span>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="font-semibold" dir="auto">
+                  {data.title}
+                </span>
                 <span className="text-xs font-medium tracking-wide uppercase" style={{ color: accent }}>
                   {data.course}
                 </span>
@@ -237,31 +240,46 @@ export function ClassEditor({
         )}
       </section>
 
-      {data.topics.length === 0 && (
+      {page ? (
+        <TopicCard key={page.id} classId={data.id} topic={page} index={pageIndex + 1} editable={editable} date={data.class_date} />
+      ) : (
         <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-          No topics yet. Add the topics of the class, or let Sara add them when it saves the notes.
+          No topics yet. Add a topic on the right, or let Sara add them when it saves the notes.
         </p>
       )}
-
-      {data.topics.map((t, i) => (
-        <TopicCard key={t.id} classId={data.id} topic={t} index={i + 1} editable={editable} />
-      ))}
-
-      {editable && (
-        <form
-          className="flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            run(() => addTopic(data.id, newTopic), () => setNewTopic(""));
-          }}
-        >
-          <Input value={newTopic} onChange={(e) => setNewTopic(e.target.value)} placeholder="New topic" dir="auto" />
-          <Button type="submit" variant="outline" disabled={pending || !newTopic.trim()}>
-            <PlusIcon /> Add topic
-          </Button>
-        </form>
-      )}
     </div>
+  );
+}
+
+/** "Add topic" in the topics list (OneNote's Add Page): adds a page to the class and opens it. */
+export function AddTopicForm({ classId, courseId }: { classId: string; courseId: string }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [title, setTitle] = useState("");
+  return (
+    <form
+      className="flex gap-1.5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        start(async () => {
+          const r = await addTopic(classId, title);
+          if (r.error !== undefined) return void toast.error(r.error);
+          setTitle("");
+          router.push(`/class-notes?course=${courseId}&class=${classId}&topic=${r.data.id}`);
+        });
+      }}
+    >
+      <Input
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        placeholder="New topic"
+        dir="auto"
+        className="h-8 text-sm"
+      />
+      <Button type="submit" size="sm" variant="outline" disabled={pending || !title.trim()} aria-label="Add topic">
+        <PlusIcon />
+      </Button>
+    </form>
   );
 }
 
@@ -270,11 +288,13 @@ function TopicCard({
   topic,
   index,
   editable,
+  date,
 }: {
   classId: string;
   topic: Topic;
   index: number;
   editable: boolean;
+  date: string;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -322,15 +342,18 @@ function TopicCard({
     });
 
   return (
-    <section className="rounded-lg border border-border/60 bg-card/80 backdrop-blur-[1px]">
-      <header className="flex items-center justify-between gap-2 border-b border-border/60 px-4 py-2.5">
+    <section className="space-y-3">
+      <header className="flex flex-wrap items-start justify-between gap-2">
         {editing ? (
           <Input value={title} onChange={(e) => setTitle(e.target.value)} dir="auto" aria-label="Topic" className="max-w-lg" />
         ) : (
-          <h2 className="font-semibold" dir="auto">
-            <span className="mr-2 text-muted-foreground">{index}.</span>
-            {topic.title}
-          </h2>
+          <div className="min-w-0">
+            <h1 className="border-b pb-1 text-2xl font-medium tracking-wide sm:text-3xl" dir="auto">
+              <span className="mr-2 text-muted-foreground">{index}.</span>
+              {topic.title}
+            </h1>
+            <p className="mt-1 text-sm text-muted-foreground">{dmy(date)}</p>
+          </div>
         )}
         {editable && !editing && (
           <div className="flex gap-1">
@@ -347,6 +370,7 @@ function TopicCard({
                   start(async () => {
                     const r = await deleteTopic(classId, topic.id);
                     if (r.error !== undefined) return void toast.error(r.error);
+                    router.replace(`/class-notes?class=${classId}`);
                     router.refresh();
                   });
               }}
@@ -360,7 +384,7 @@ function TopicCard({
 
       {!editing ? (
         topic.items.length ? (
-          <ol className="divide-y">
+          <ol className="divide-y rounded-lg border border-border/60 bg-card/85">
             {topic.items.map((it) => (
               <li key={it.id} className={cn("px-4 py-2.5", it.needs_verification && "bg-warning/10")}>
                 <div className="flex items-start gap-3">
@@ -388,10 +412,10 @@ function TopicCard({
             ))}
           </ol>
         ) : (
-          <p className="px-4 py-3 text-sm text-muted-foreground">No notes yet.</p>
+          <p className="py-3 text-sm text-muted-foreground">No notes yet.</p>
         )
       ) : (
-        <div className="space-y-3 p-4">
+        <div className="space-y-3 rounded-lg border border-border/60 bg-card/90 p-4">
           {items.map((it, n) => (
             <div key={it.id ?? `new-${n}`} className="space-y-2 rounded-md border p-3">
               <div className="flex flex-wrap items-center gap-2">

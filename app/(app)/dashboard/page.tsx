@@ -1,7 +1,7 @@
 import { Fragment, Suspense } from "react";
 
 import Link from "next/link";
-import { Building2Icon, CalendarRangeIcon } from "lucide-react";
+import { Building2Icon, CalendarRangeIcon, NotebookPenIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -646,11 +646,12 @@ export default async function DashboardPage({
   // Each dashboard card is gated by the permission for what it reveals, so a
   // limited role (e.g. an Accountant with no rental access) doesn't see cards it
   // isn't allowed into. Admins have every permission.
-  const [canReports, canRentalUae, canRentalPk, canExpenseVouchers] = await Promise.all([
+  const [canReports, canRentalUae, canRentalPk, canExpenseVouchers, canClassNotes] = await Promise.all([
     hasPermission("reports", "view"),
     hasPermission("uae_rent_invoice", "view"),
     hasPermission("pk_rent_invoice", "view"),
     hasPermission("expense_voucher", "view"),
+    hasPermission("class_notes", "view"),
   ]);
 
   // An assistant's dashboard. Someone whose role only reaches expense vouchers
@@ -662,6 +663,15 @@ export default async function DashboardPage({
   return (
     <div className="space-y-6">
       <DashboardLiveRefresh />
+      {canClassNotes && (
+        <div className="flex justify-end">
+          <Button asChild>
+            <Link href="/class-notes">
+              <NotebookPenIcon /> Class shuru karein
+            </Link>
+          </Button>
+        </div>
+      )}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {canReports && (
         <SummaryCard

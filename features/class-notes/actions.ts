@@ -288,3 +288,23 @@ export async function revokeAssistantToken(id: string): Promise<Result> {
     return fail(e);
   }
 }
+
+/** The link to the person's own Sara chat, opened by "Sara se baat karein". */
+export async function saveSaraLink(url: string): Promise<Result> {
+  try {
+    const { userId, db } = await ctx("view");
+    const v = url.trim();
+    if (v && !/^https:\/\/(chatgpt\.com|chat\.openai\.com)\/\S+$/.test(v))
+      return { error: "Paste the link of Sara's chat in ChatGPT (it starts with https://chatgpt.com/)." };
+    const { error } = await db
+      .from("class_notes_prefs")
+      .upsert({ user_id: userId, sara_chat_url: v || null, updated_at: new Date().toISOString() })
+      .select("user_id");
+    if (error) return { error: error.message };
+    revalidatePath(BASE);
+    revalidatePath(`${BASE}/connection`);
+    return {};
+  } catch (e) {
+    return fail(e);
+  }
+}

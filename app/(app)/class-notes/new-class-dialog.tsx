@@ -24,11 +24,11 @@ const today = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-export function NewClassDialog({ courses }: { courses: string[] }) {
+export function NewClassDialog({ courses, defaultCourse }: { courses: string[]; defaultCourse?: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
-  const [course, setCourse] = useState("");
+  const [course, setCourse] = useState(defaultCourse ?? "");
   const [title, setTitle] = useState("");
   const [date, setDate] = useState(today);
   const [topics, setTopics] = useState("");
@@ -44,14 +44,14 @@ export function NewClassDialog({ courses }: { courses: string[] }) {
       });
       if (r.error !== undefined) return void toast.error(r.error);
       setOpen(false);
-      router.push(`/class-notes/${r.data.id}`);
+      router.push(`/class-notes?class=${r.data.id}`);
     });
   }
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button>
+        <Button size="sm" className="w-full">
           <PlusIcon /> New class
         </Button>
       </DialogTrigger>

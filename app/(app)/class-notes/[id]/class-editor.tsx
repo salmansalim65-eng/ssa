@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangleIcon,
@@ -8,6 +9,7 @@ import {
   ArrowUpIcon,
   CheckCircle2Icon,
   LockOpenIcon,
+  MessageCircleIcon,
   PencilIcon,
   PlusIcon,
   SparklesIcon,
@@ -74,11 +76,16 @@ export function ClassEditor({
   courses,
   canEdit,
   canDelete,
+  saraUrl,
+  accent,
 }: {
   data: ClassData;
   courses: string[];
   canEdit: boolean;
   canDelete: boolean;
+  /** the person's own Sara chat; null until they save it on Sara connection */
+  saraUrl: string | null;
+  accent?: string;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -98,7 +105,7 @@ export function ClassEditor({
 
   return (
     <div className="space-y-4">
-      <section className="rounded-lg border bg-card p-4 shadow-xs">
+      <section className="pb-2">
         {editHead ? (
           <form
             className="grid gap-3 sm:grid-cols-[1fr_1.5fr_auto_auto]"
@@ -145,9 +152,14 @@ export function ClassEditor({
         ) : (
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <span className="text-xs font-medium tracking-wide text-primary uppercase">{data.course}</span>
+              <h1 className="border-b pb-1 text-2xl font-medium tracking-wide sm:text-3xl" dir="auto">
+                {data.title}
+              </h1>
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="text-sm text-muted-foreground">{dmy(data.class_date)}</span>
+                <span className="text-xs font-medium tracking-wide uppercase" style={{ color: accent }}>
+                  {data.course}
+                </span>
                 <Badge variant={data.status === "final" ? "success" : "secondary"}>
                   {data.status === "final" ? "Final" : "Draft"}
                 </Badge>
@@ -157,11 +169,21 @@ export function ClassEditor({
                   </Badge>
                 )}
               </div>
-              <h1 className="mt-1 text-lg font-semibold" dir="auto">
-                {data.title}
-              </h1>
             </div>
             <div className="flex flex-wrap gap-2">
+              {saraUrl ? (
+                <Button asChild size="sm" variant="outline">
+                  <a href={saraUrl} target="_blank" rel="noopener noreferrer">
+                    <MessageCircleIcon /> Sara se baat karein
+                  </a>
+                </Button>
+              ) : (
+                <Button asChild size="sm" variant="outline">
+                  <Link href="/class-notes/connection#sara-link">
+                    <MessageCircleIcon /> Sara se baat karein
+                  </Link>
+                </Button>
+              )}
               {editable && (
                 <Button variant="outline" size="sm" onClick={() => setEditHead(true)}>
                   <PencilIcon /> Edit
@@ -300,8 +322,8 @@ function TopicCard({
     });
 
   return (
-    <section className="rounded-lg border bg-card shadow-xs">
-      <header className="flex items-center justify-between gap-2 border-b px-4 py-2.5">
+    <section className="rounded-lg border border-border/60 bg-card/80 backdrop-blur-[1px]">
+      <header className="flex items-center justify-between gap-2 border-b border-border/60 px-4 py-2.5">
         {editing ? (
           <Input value={title} onChange={(e) => setTitle(e.target.value)} dir="auto" aria-label="Topic" className="max-w-lg" />
         ) : (

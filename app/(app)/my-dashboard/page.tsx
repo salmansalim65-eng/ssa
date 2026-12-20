@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { NotebookPenIcon } from "lucide-react";
+
+import { hasPermission } from "@/lib/auth/permissions";
 
 import { createClient } from "@/lib/supabase/server";
 import { requireUser } from "@/lib/auth/session";
@@ -22,7 +25,7 @@ import { MyDashboardReports } from "./reports";
 export default async function MyDashboardPage() {
   const user = await requireUser();
   const supabase = await createClient();
-  const [companyId, { data: profile }, notesResult] = await Promise.all([
+  const [companyId, { data: profile }, notesResult, canClassNotes] = await Promise.all([
     getCurrentCompanyId(),
     supabase.schema("core").from("user_profiles").select("full_name").eq("id", user.id).maybeSingle(),
     // Pinned first, then newest. The row policy already limits this to the
@@ -35,6 +38,7 @@ export default async function MyDashboardPage() {
       .is("deleted_at", null)
       .order("pinned", { ascending: false })
       .order("created_at", { ascending: false }),
+    hasPermission("class_notes", "view"),
   ]);
   // The first name only: "Good morning, Salman Salim" reads like a summons.
   const firstName = ((profile?.full_name as string | null) ?? "").trim().split(/\s+/)[0] ?? "";
@@ -55,9 +59,19 @@ export default async function MyDashboardPage() {
 
   return (
     <div className="space-y-8">
-      <div className="space-y-1">
-        <Greeting name={firstName} />
-        <GreetingClock />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <Greeting name={firstName} />
+          <GreetingClock />
+        </div>
+        {canClassNotes && (
+          <Link
+            href="/class-notes"
+            className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90"
+          >
+            <NotebookPenIcon className="size-4" /> Class shuru karein
+          </Link>
+        )}
       </div>
 
       <section className="space-y-3">

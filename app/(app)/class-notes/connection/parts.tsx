@@ -1,12 +1,13 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CopyIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { revokeAssistantToken } from "@/features/class-notes/actions";
+import { Input } from "@/components/ui/input";
+import { revokeAssistantToken, saveSaraLink } from "@/features/class-notes/actions";
 
 export function CopyUrl({ url }: { url: string }) {
   return (
@@ -44,5 +45,30 @@ export function StopButton({ id }: { id: string }) {
     >
       Stop
     </Button>
+  );
+}
+
+export function SaraLinkForm({ initial }: { initial: string }) {
+  const router = useRouter();
+  const [value, setValue] = useState(initial);
+  const [pending, start] = useTransition();
+  return (
+    <form
+      className="flex gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        start(async () => {
+          const r = await saveSaraLink(value);
+          if (r.error !== undefined) return void toast.error(r.error);
+          toast.success("Saved");
+          router.refresh();
+        });
+      }}
+    >
+      <Input value={value} onChange={(e) => setValue(e.target.value)} placeholder="https://chatgpt.com/g/…" />
+      <Button type="submit" disabled={pending}>
+        Save
+      </Button>
+    </form>
   );
 }

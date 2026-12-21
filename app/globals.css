@@ -3,6 +3,14 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Urdu set in nastaʿlīq. The line box has to be generous: nastaʿlīq hangs its
+   words on a steep diagonal, so a line height that suits Latin clips the tail
+   of every other word. */
+@utility font-nastaliq {
+  font-family: var(--font-nastaliq), "Noto Nastaliq Urdu", serif;
+  line-height: 2.2;
+}
+
 /*
   Enterprise Finance ERP design system.
 

@@ -33,6 +33,7 @@ import {
   updateClassHeader,
 } from "@/features/class-notes/actions";
 import { NOTE_KINDS, type NoteKind } from "@/features/class-notes/schemas";
+import { ShareTopicButton } from "../share-topic-button";
 
 export type NoteItem = {
   id: string;
@@ -241,7 +242,15 @@ export function ClassEditor({
       </section>
 
       {page ? (
-        <TopicCard key={page.id} classId={data.id} topic={page} index={pageIndex + 1} editable={editable} date={data.class_date} />
+        <TopicCard
+          key={page.id}
+          classId={data.id}
+          topic={page}
+          index={pageIndex + 1}
+          editable={editable}
+          date={data.class_date}
+          classTitle={data.title}
+        />
       ) : (
         <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
           No topics yet. Add a topic on the right, or let Sara add them when it saves the notes.
@@ -289,12 +298,15 @@ function TopicCard({
   index,
   editable,
   date,
+  classTitle,
 }: {
   classId: string;
   topic: Topic;
   index: number;
   editable: boolean;
   date: string;
+  /** NOT a CSS class — the class (lesson) this topic belongs to, to head a shared message. */
+  classTitle: string;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -355,11 +367,20 @@ function TopicCard({
             <p className="mt-1 text-sm text-muted-foreground">{dmy(date)}</p>
           </div>
         )}
-        {editable && !editing && (
+        {!editing && (
           <div className="flex gap-1">
+            <ShareTopicButton
+              topicTitle={topic.title}
+              classTitle={classTitle}
+              date={dmy(date)}
+              bodies={topic.items.map((i) => i.body)}
+            />
+            {editable && (
             <Button variant="ghost" size="sm" onClick={begin}>
               <PencilIcon /> Edit
             </Button>
+            )}
+            {editable && (
             <Button
               variant="ghost"
               size="sm"
@@ -378,6 +399,7 @@ function TopicCard({
             >
               <Trash2Icon />
             </Button>
+            )}
           </div>
         )}
       </header>

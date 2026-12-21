@@ -4,8 +4,12 @@ import { revalidatePath } from "next/cache";
 
 import { requirePermission } from "@/lib/auth/permissions";
 import { createClient } from "@/lib/supabase/server";
+import type { AyahSection } from "@/lib/class-notes/mushaf-page-189";
+import { TAJ_EDITION } from "@/lib/class-notes/taj-edition";
 
 const BUCKET = "mushaf";
+/** The teacher's own photographed pages, as against an imported printing. */
+const OWN_SCAN = "own-scan";
 const MAX_BYTES = 10 * 1024 * 1024;
 const ALLOWED = new Set(["image/jpeg", "image/png", "image/webp"]);
 
@@ -56,6 +60,7 @@ export async function uploadMushafPage(pageNumber: number, formData: FormData) {
     .from("class_mushaf_pages")
     .select("image_path")
     .eq("company_id", company)
+    .eq("edition", OWN_SCAN)
     .eq("page_number", pageNumber)
     .maybeSingle();
 
@@ -63,8 +68,15 @@ export async function uploadMushafPage(pageNumber: number, formData: FormData) {
     .schema("core")
     .from("class_mushaf_pages")
     .upsert(
-      { company_id: company, page_number: pageNumber, image_path: path, image_width: width, image_height: height },
-      { onConflict: "company_id,page_number" },
+      {
+        company_id: company,
+        edition: OWN_SCAN,
+        page_number: pageNumber,
+        image_path: path,
+        image_width: width,
+        image_height: height,
+      },
+      { onConflict: "company_id,edition,page_number" },
     );
   if (rowErr) {
     await supabase.storage.from(BUCKET).remove([path]);
@@ -88,6 +100,7 @@ export async function loadMushafPage(pageNumber: number) {
     .from("class_mushaf_pages")
     .select("image_path, image_width, image_height, ayah_boxes, crop_top, crop_bottom")
     .eq("company_id", company)
+    .eq("edition", OWN_SCAN)
     .eq("page_number", pageNumber)
     .maybeSingle();
   if (!data) return null;
@@ -106,4 +119,89 @@ export async function loadMushafPage(pageNumber: number) {
     cropTop: Number(data.crop_top ?? 0),
     cropBottom: Number(data.crop_bottom ?? 0),
   };
+}
+
+/**
+ * A page of an imported printing: the scan, where every ayah sits on it, and
+ * the words of each ayah so the panel has something to show.
+ *
+ * Only this page's ayahs are read — not the surah's, and not the muṣḥaf's.
+ * Opening a page should cost a page.
+ */
+export async function loadTajPage(pageNumber: number) {
+  await requirePermission("class_notes", "view");
+  const supabase = await createClient();
+  const company = await companyId();
+
+  const { data } = await supabase
+    .schema("core")
+    .from("class_mushaf_pages")
+    .select(
+      "image_path, image_width, image_height, ayah_boxes, ayah_keys, crop_top, crop_bottom, surah_label, juz_label",
+    )
+    .eq("company_id", company)
+    .eq("edition", TAJ_EDITION)
+    .eq("page_number", pageNumber)
+    .maybeSingle();
+  if (!data) return null;
+
+  const keys = (data.ayah_keys ?? []) as string[];
+  const pairs = keys.map((k) => k.split(":").map(Number));
+  const surahs = [...new Set(pairs.map(([s]) => s))];
+
+  const { data: verses } = await supabase
+    .schema("core")
+    .from("mushaf_ayahs")
+    .select("surah, ayah, text_arabic, translation_ur")
+    .in("surah", surahs.length > 0 ? surahs : [0]);
+
+  const text = new Map(
+    (verses ?? []).map((v) => [
+      `${v.surah}:${v.ayah}`,
+      { arabic: v.text_arabic as string | null, translation: v.translation_ur as string | null },
+    ]),
+  );
+
+  const sections: AyahSection[] = pairs.map(([surah, ayah]) => {
+    const key = `${surah}:${ayah}`;
+    const t = text.get(key);
+    return {
+      key,
+      surahNumber: surah,
+      ayah,
+      arabic: t?.arabic ?? undefined,
+      translation: t?.translation ?? undefined,
+    };
+  });
+
+  const { data: signed } = await supabase.storage
+    .from(BUCKET)
+    .createSignedUrl(data.image_path as string, 60 * 60);
+
+  return {
+    url: signed?.signedUrl ?? null,
+    width: Number(data.image_width),
+    height: Number(data.image_height),
+    boxes: (data.ayah_boxes ?? {}) as Record<string, { x0: number; y0: number; x1: number; y1: number }[]>,
+    cropTop: Number(data.crop_top ?? 0),
+    cropBottom: Number(data.crop_bottom ?? 0),
+    sections,
+    surahLabel: (data.surah_label as string | null) ?? "",
+    juzLabel: (data.juz_label as string | null) ?? "",
+  };
+}
+
+/** Which pages of the imported printing are already in. */
+export async function importedTajPages(): Promise<number[]> {
+  await requirePermission("class_notes", "view");
+  const supabase = await createClient();
+  const company = await companyId();
+  const { data } = await supabase
+    .schema("core")
+    .from("class_mushaf_pages")
+    .select("page_number")
+    .eq("company_id", company)
+    .eq("edition", TAJ_EDITION)
+    .order("page_number");
+  return (data ?? []).map((r) => Number(r.page_number));
 }

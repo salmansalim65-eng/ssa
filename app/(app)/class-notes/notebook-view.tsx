@@ -5,6 +5,7 @@ import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { AddTopicForm, ClassEditor, type ClassData } from "./[id]/class-editor";
 import { NewClassDialog } from "./new-class-dialog";
+import { NotebookPanes } from "./notebook-panes";
 
 const dmy = (iso: string) => formatDate(iso).replaceAll("-", "/");
 
@@ -124,12 +125,11 @@ export function NotebookView({
         </Link>
       </div>
 
-      <div
-        className="grid min-h-[70vh] overflow-hidden rounded-b-lg rounded-tr-lg border-t-4 bg-card shadow-xs md:grid-cols-[minmax(0,1fr)_260px]"
-        style={{ borderTopColor: colour }}
-      >
-        {/* Pages (topics of the chosen class) — right */}
-        <aside className="order-first border-b bg-muted/40 md:order-last md:border-b-0 md:border-l">
+      <NotebookPanes
+        borderColour={colour}
+        /* Pages (topics of the chosen class) — right, and foldable away */
+        topics={
+          <>
           <div className="space-y-2 p-3">
             {selected && canEdit && selected.status === "draft" && (
               <AddTopicForm classId={selected.id} courseId={courseId} />
@@ -202,17 +202,11 @@ export function NotebookView({
               <li className="px-5 py-3 text-sm text-muted-foreground">No topics in this class yet.</li>
             )}
           </ul>
-        </aside>
-
-        {/* The chosen topic of the chosen class — middle */}
-        <main
-          className="min-w-0 p-4 sm:p-6"
-          style={{
-            backgroundImage:
-              "linear-gradient(to right, transparent 0, transparent 3px, rgb(239 68 68 / .35) 3px, rgb(239 68 68 / .35) 4px, transparent 4px), repeating-linear-gradient(to bottom, transparent 0, transparent 31px, rgb(59 130 246 / .13) 31px, rgb(59 130 246 / .13) 32px)",
-          }}
-        >
-          {selected ? (
+          </>
+        }
+        /* The chosen topic of the chosen class — middle */
+        notes={
+          selected ? (
             <ClassEditor
               key={selected.id}
               data={selected}
@@ -228,9 +222,9 @@ export function NotebookView({
               {courses.length ? "Choose a class tab above" : "Add your first class"}
               {canCreate ? " (+ adds a new class)." : "."}
             </p>
-          )}
-        </main>
-      </div>
+          )
+        }
+      />
       <p className="pt-2 text-xs text-muted-foreground">Only written notes are kept here; no audio or recording is stored.</p>
     </div>
   );

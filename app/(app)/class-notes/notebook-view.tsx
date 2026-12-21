@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ChevronDownIcon, PlugIcon, SearchIcon, XIcon } from "lucide-react";
+import { BookOpenIcon, ChevronDownIcon, PlugIcon, SearchIcon, XIcon } from "lucide-react";
 
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -117,6 +117,15 @@ export function NotebookView({
             <NewClassDialog courses={courses.map((c) => c.name)} defaultCourse={course?.name} compact />
           )}
         </nav>
+        {/* The muṣḥaf is what a tafsīr class is taught off, so it belongs on
+            the notebook's own bar rather than down a URL somebody has to
+            remember. */}
+        <Link
+          href="/class-notes/mushaf/taj"
+          className="mb-1 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border bg-card px-3 text-xs hover:bg-accent"
+        >
+          <BookOpenIcon className="size-3.5" /> <span className="font-nastaliq">مصحف</span>
+        </Link>
         <Link
           href="/class-notes/connection"
           className="mb-1 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border bg-card px-3 text-xs hover:bg-accent"

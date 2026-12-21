@@ -59,6 +59,15 @@ export default async function TajIndex() {
         )}
       </div>
 
+      {/* The teacher's own photographed page is a different printing, so it
+          is not in the list above — but it is still a muṣḥaf page, and this
+          is where somebody comes looking for one. */}
+      <p className="text-sm" dir="rtl">
+        <Link href="/class-notes/mushaf/189" className="font-nastaliq text-primary hover:underline">
+          میرا اپنا عکس — ۱۳ سطری، صفحہ ۱۸۹ (سورۂ انعام ۶۸ تا ۷۱)
+        </Link>
+      </p>
+
       <p className="text-xs text-muted-foreground" dir="rtl">
         <span className="font-nastaliq">
           صفحات اور آیات کے ناپ: legeRise/quran-indopak-ayah-coordinates (MIT)۔ ترجمہ: فتح محمد جالندھری۔ سب کچھ

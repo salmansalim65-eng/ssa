@@ -10,6 +10,7 @@ import { formatDate } from "@/lib/format";
 import { Breadcrumbs } from "./breadcrumbs";
 import { HeaderNav } from "./header-nav";
 import { SidebarNav } from "./sidebar-nav";
+import { RefreshButton } from "./refresh-button";
 import { ThemeToggle } from "./theme-toggle";
 import { UserMenu } from "./user-menu";
 
@@ -107,6 +108,7 @@ export function Header({
           </span>
         )}
         <div className="[&_button]:text-white [&_button:hover]:bg-white/15 [&_button:hover]:text-white [&_svg]:text-white">
+          <RefreshButton />
           <ThemeToggle />
         </div>
         <div className="mx-1 hidden h-6 w-px bg-white/20 sm:block" />

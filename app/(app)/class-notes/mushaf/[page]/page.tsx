@@ -64,6 +64,8 @@ export default async function MushafPage({ params }: { params: Promise<{ page: s
         imageUrl={stored?.url ?? null}
         imageWidth={stored?.width ?? 1296}
         imageHeight={stored?.height ?? 2860}
+        cropTop={stored?.cropTop ?? 0}
+        cropBottom={stored?.cropBottom ?? 0}
       />
 
       <p className="text-xs text-muted-foreground">

@@ -86,7 +86,7 @@ export async function loadMushafPage(pageNumber: number) {
   const { data } = await supabase
     .schema("core")
     .from("class_mushaf_pages")
-    .select("image_path, image_width, image_height, ayah_boxes")
+    .select("image_path, image_width, image_height, ayah_boxes, crop_top, crop_bottom")
     .eq("company_id", company)
     .eq("page_number", pageNumber)
     .maybeSingle();
@@ -103,5 +103,7 @@ export async function loadMushafPage(pageNumber: number) {
     width: Number(data.image_width),
     height: Number(data.image_height),
     boxes: (data.ayah_boxes ?? {}) as Record<string, { x0: number; y0: number; x1: number; y1: number }[]>,
+    cropTop: Number(data.crop_top ?? 0),
+    cropBottom: Number(data.crop_bottom ?? 0),
   };
 }

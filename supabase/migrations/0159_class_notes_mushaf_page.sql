@@ -55,6 +55,15 @@ create table if not exists core.class_mushaf_pages (
   -- differently cropped scan of the same page needs different fractions, and
   -- correcting them should not need a deploy.
   ayah_boxes jsonb not null default '{}'::jsonb,
+  -- A scan taken on a phone carries the phone with it: a status bar at the top
+  -- and a home indicator at the bottom. Neither is part of the muṣḥaf. They are
+  -- HIDDEN rather than cut out of the file, because the file is the person's
+  -- own and re-uploading it is work they should not repeat. Fractions of the
+  -- image height; the geometry above stays in FULL-image fractions and the
+  -- reader maps it onto whatever window is left, so trimming never moves a
+  -- mark off its ayah.
+  crop_top numeric(6,5) not null default 0 check (crop_top >= 0 and crop_top < 0.5),
+  crop_bottom numeric(6,5) not null default 0 check (crop_bottom >= 0 and crop_bottom < 0.5),
   uploaded_by uuid default auth.uid(),
   uploaded_at timestamptz not null default now(),
   unique (company_id, page_number)

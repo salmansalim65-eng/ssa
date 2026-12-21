@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
-import { AlertTriangleIcon, LoaderIcon, PauseIcon, Volume2Icon } from "lucide-react";
+import { AlertTriangleIcon, LoaderIcon, MaximizeIcon, MinimizeIcon, PauseIcon, Volume2Icon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import type { AyahSection } from "@/lib/class-notes/mushaf-page-189";
@@ -33,6 +33,8 @@ export function MushafReader({
   imageUrl,
   imageWidth,
   imageHeight,
+  cropTop,
+  cropBottom,
 }: {
   surah: string;
   juz: string;
@@ -43,14 +45,27 @@ export function MushafReader({
   imageUrl: string | null;
   imageWidth: number;
   imageHeight: number;
+  /** Fractions of the image height hidden at each end — a phone's own bars. */
+  cropTop: number;
+  cropBottom: number;
 }) {
   const [selected, setSelected] = useState<number | null>(null);
   const section = sections.find((s) => s.ayah === selected) ?? null;
+  // Whole page by default: a muṣḥaf page is read as a page, and one that
+  // overflows the screen has to be scrolled to be taken in at all.
+  const [fit, setFit] = useState(true);
+  // How much of the image is actually shown, once the phone's bars are off.
+  const visible = Math.max(0.0001, 1 - cropTop - cropBottom);
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,46%)]">
       {/* The class's tafsīr of the whole page — left */}
       <div className="order-2 space-y-3 lg:order-1">
+        {/* The chosen ayah heads the column: its words, its translation and
+            its recitation are what somebody wants the moment they tap it, and
+            under the notes they would be a scroll away. */}
+        {section && <AyahPanel section={section} surahNumber={surahNumber} />}
+
         {sections.map((s) => {
           const on = s.ayah === selected;
           return (
@@ -87,44 +102,97 @@ export function MushafReader({
           <h3 className="font-nastaliq text-lg font-bold">میرا درسی خلاصہ</h3>
           <p className="font-nastaliq mt-1 text-sm text-muted-foreground">اپنے نکات اور مثال کے لیے جگہ</p>
         </section>
-
-        {section && <AyahPanel section={section} surahNumber={surahNumber} />}
       </div>
 
       {/* The page itself — right */}
       <div className="order-1 lg:order-2">
         <div className="sticky top-4 rounded-lg border bg-[#fdfcf7] p-2 shadow-xs dark:bg-neutral-900">
-          <div className="mb-1.5 flex items-baseline justify-between px-1 text-xs text-muted-foreground" dir="rtl">
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted-foreground" dir="rtl">
             <span className="font-nastaliq">{surah}</span>
+            <span className="flex items-center gap-1">
+              <ZoomButton on={fit} onClick={() => setFit(true)} icon={<MinimizeIcon className="size-3.5" />}>
+                پورا صفحہ
+              </ZoomButton>
+              <ZoomButton on={!fit} onClick={() => setFit(false)} icon={<MaximizeIcon className="size-3.5" />}>
+                بڑا کریں
+              </ZoomButton>
+            </span>
             <span className="font-nastaliq">
               صفحہ {toArabicDigits(pageNumber)} · سپارہ: {juz}
             </span>
           </div>
           {imageUrl ? (
-            <div className="relative">
-              <Image
-                src={imageUrl}
-                alt={`${surah} — صفحہ ${pageNumber}`}
-                width={imageWidth}
-                height={imageHeight}
-                className="h-auto w-full rounded"
-                priority
-                unoptimized
-              />
-              {selected !== null &&
-                (boxes[String(selected)] ?? []).map((b, i) => (
-                  <span
-                    key={i}
-                    aria-hidden
-                    className="pointer-events-none absolute rounded-[2px] bg-emerald-400/30 mix-blend-multiply dark:bg-emerald-400/25"
-                    style={{
-                      left: `${b.x0 * 100}%`,
-                      top: `${b.y0 * 100}%`,
-                      width: `${(b.x1 - b.x0) * 100}%`,
-                      height: `${(b.y1 - b.y0) * 100}%`,
-                    }}
-                  />
-                ))}
+            // The window holds the page and nothing else, so the marks — which
+            // are placed as percentages — stay on their ayah at any size. An
+            // inline-block shrinks to what it holds; a block would stay the
+            // column's width while the page shrank away from its left edge,
+            // and every mark would drift.
+            //
+            // The phone's own bars are hidden by making the window shorter
+            // than the image and sliding the image up inside it. The stored
+            // geometry stays in FULL-image fractions and is mapped onto what
+            // is left (`place`), so hiding them never moves a mark.
+            <div className={cn("overflow-auto", fit ? "flex justify-center" : "")}>
+              <div
+                className="relative inline-block overflow-hidden align-top"
+                style={{
+                  // The window is the page WITHOUT the phone's bars, so its
+                  // shape is the image's shape less what is hidden. Giving it
+                  // that ratio is what crops the bottom: the image inside is
+                  // taller than the window and the overflow is clipped.
+                  aspectRatio: `${imageWidth} / ${imageHeight * visible}`,
+                  ...(fit
+                    ? { height: "calc(100vh - 9rem)", width: "auto", maxWidth: "100%" }
+                    : { width: "100%", height: "auto" }),
+                }}
+              >
+                <Image
+                  src={imageUrl}
+                  alt={`${surah} — صفحہ ${pageNumber}`}
+                  width={imageWidth}
+                  height={imageHeight}
+                  className="block"
+                  priority
+                  unoptimized
+                  // The page is never cropped at the sides and never
+                  // stretched. The top is hidden by sliding the image up —
+                  // and a percentage margin resolves against the container's
+                  // WIDTH, not its height, which is why the image's own
+                  // proportions come into the sum. Being proportional, it
+                  // holds at every size without being recomputed.
+                  style={{
+                    width: "100%",
+                    height: "auto",
+                    marginTop: `-${cropTop * (imageHeight / imageWidth) * 100}%`,
+                  }}
+                />
+                {/* Every ayah on the page is a target, so the page itself is
+                    what you press — the notes beside it are a second way in,
+                    not the only one. */}
+                {sections.map((s) =>
+                  (boxes[String(s.ayah)] ?? []).map((b, i) => {
+                    const on = s.ayah === selected;
+                    const at = place(b, cropTop, visible);
+                    if (!at) return null;
+                    return (
+                      <button
+                        key={`${s.ayah}-${i}`}
+                        type="button"
+                        onClick={() => setSelected(on ? null : s.ayah)}
+                        aria-label={`آیت ${toArabicDigits(s.ayah)}`}
+                        aria-pressed={on}
+                        className={cn(
+                          "absolute rounded-[2px] transition-colors",
+                          on
+                            ? "bg-emerald-400/30 mix-blend-multiply dark:bg-emerald-400/25"
+                            : "bg-transparent hover:bg-emerald-400/10",
+                        )}
+                        style={at}
+                      />
+                    );
+                  }),
+                )}
+              </div>
             </div>
           ) : (
             <p className="rounded border border-dashed p-8 text-center text-sm text-muted-foreground">
@@ -231,6 +299,57 @@ function Recitation({ surahNumber, ayah }: { surahNumber: number; ayah: number }
         </span>
       )}
     </span>
+  );
+}
+
+/**
+ * A box measured on the WHOLE image, placed inside the window that is left
+ * once the phone's bars are hidden. A box that falls entirely inside a hidden
+ * band is not drawn at all.
+ */
+function place(
+  b: Box,
+  cropTop: number,
+  visible: number,
+): { left: string; top: string; width: string; height: string } | null {
+  const y0 = (b.y0 - cropTop) / visible;
+  const y1 = (b.y1 - cropTop) / visible;
+  if (y1 <= 0 || y0 >= 1) return null;
+  const top = Math.max(0, y0);
+  const bottom = Math.min(1, y1);
+  return {
+    left: `${b.x0 * 100}%`,
+    top: `${top * 100}%`,
+    width: `${(b.x1 - b.x0) * 100}%`,
+    height: `${(bottom - top) * 100}%`,
+  };
+}
+
+/** The two ways to look at the page: all of it, or close up. */
+function ZoomButton({
+  on,
+  onClick,
+  icon,
+  children,
+}: {
+  on: boolean;
+  onClick: () => void;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={on}
+      className={cn(
+        "font-nastaliq inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs transition-colors",
+        on ? "border-emerald-400 bg-emerald-50 text-foreground dark:bg-emerald-950/40" : "bg-card hover:bg-accent",
+      )}
+    >
+      {icon}
+      {children}
+    </button>
   );
 }
 

@@ -58,7 +58,6 @@ export default async function MushafPage({ params }: { params: Promise<{ page: s
         surah={data.surah}
         juz={data.juz}
         pageNumber={data.pageNumber}
-        surahNumber={data.surahNumber}
         sections={data.sections}
         boxes={boxes}
         imageUrl={stored?.url ?? null}

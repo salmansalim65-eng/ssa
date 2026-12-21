@@ -1,0 +1,70 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+
+import { PageHeader } from "@/components/ui/page-header";
+import { hasPermission } from "@/lib/auth/permissions";
+import { importedTajPages } from "@/features/class-notes/mushaf-actions";
+import { TAJ_FIRST_PAGE, TAJ_LABEL, TAJ_LAST_PAGE } from "@/lib/class-notes/taj-edition";
+import { ImportPages } from "./import-pages";
+
+/**
+ * The imported printing: which of its pages are in, and a way to bring more.
+ *
+ * Nothing is imported on its own. A muṣḥaf is five hundred odd pages of
+ * somebody's storage and somebody's bandwidth, and which pages a class needs
+ * is the class's business, not this page's guess.
+ */
+export const dynamic = "force-dynamic";
+
+const arabicDigits = (n: number) => String(n).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+
+export default async function TajIndex() {
+  if (!(await hasPermission("class_notes", "view"))) redirect("/class-notes");
+  const canEdit = await hasPermission("class_notes", "edit");
+  const pages = await importedTajPages();
+
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        eyebrow="Class Notes · TAFSEER"
+        title={TAJ_LABEL}
+        backHref="/class-notes"
+        description="اصل چھپا ہوا مصحف — عربی دوبارہ ٹائپ نہیں ہوئی۔ ہر آیت کے ناپ پہلے سے جانچے ہوئے ہیں۔"
+      />
+
+      {canEdit && <ImportPages suggestFrom={pages.length ? Math.max(...pages) + 1 : 123} />}
+
+      <div className="rounded-lg border bg-card p-4" dir="rtl">
+        <h2 className="font-nastaliq text-lg font-bold">
+          موجود صفحات <span className="text-muted-foreground">({arabicDigits(pages.length)})</span>
+        </h2>
+        {pages.length === 0 ? (
+          <p className="font-nastaliq mt-2 text-sm text-muted-foreground">
+            ابھی کوئی صفحہ درآمد نہیں ہوا۔ صفحے {arabicDigits(TAJ_FIRST_PAGE)} سے{" "}
+            {arabicDigits(TAJ_LAST_PAGE)} تک لائے جا سکتے ہیں۔
+          </p>
+        ) : (
+          <ul className="mt-3 flex flex-wrap gap-2">
+            {pages.map((p) => (
+              <li key={p}>
+                <Link
+                  href={`/class-notes/mushaf/taj/${p}`}
+                  className="font-nastaliq inline-block rounded-md border px-3 py-1.5 text-sm hover:bg-accent"
+                >
+                  صفحہ {arabicDigits(p)}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <p className="text-xs text-muted-foreground" dir="rtl">
+        <span className="font-nastaliq">
+          صفحات اور آیات کے ناپ: legeRise/quran-indopak-ayah-coordinates (MIT)۔ ترجمہ: فتح محمد جالندھری۔ سب کچھ
+          کمپنی کے اپنے نجی اسٹوریج میں نقل ہوتا ہے۔
+        </span>
+      </p>
+    </div>
+  );
+}

@@ -14,12 +14,17 @@
  */
 
 export type AyahSection = {
+  /** "6:69" — sūra and ayah. A page can hold the end of one sūra and the
+   *  start of the next, so an ayah number alone does not name an ayah. */
+  key: string;
+  surahNumber: number;
   ayah: number;
-  /** The heading this ayah's notes were given in class. */
-  title: string;
-  body: string;
+  /** The heading this ayah's notes were given in class. Absent on a page that
+   *  has been brought in from a printing but not yet taught. */
+  title?: string;
+  body?: string;
   /** Which tafsīr the point is taken from. */
-  source: string;
+  source?: string;
   /** Said when the ayah does not begin or end on this page. */
   spans?: string;
   /** The ayah itself, for the translation panel. Only where one is shown. */
@@ -36,6 +41,8 @@ export const PAGE_189 = {
   surahNumber: 6,
   sections: [
     {
+      key: "6:68",
+      surahNumber: 6,
       ayah: 68,
       title: "جب اللہ کی آیت کا مذاق اڑایا جائے",
       body:
@@ -45,6 +52,8 @@ export const PAGE_189 = {
       spans: "اس صفحے پر آیت کا آخری حصہ ہے۔",
     },
     {
+      key: "6:69",
+      surahNumber: 6,
       ayah: 69,
       title: "دوسروں کا حساب اور اپنی ذمہ داری",
       body:
@@ -58,6 +67,8 @@ export const PAGE_189 = {
         "اور جو لوگ اللہ سے ڈرتے ہیں، ان پر ان لوگوں کے حساب کی کوئی ذمہ داری نہیں۔ البتہ نصیحت کریں، تاکہ وہ بھی بچیں۔",
     },
     {
+      key: "6:70",
+      surahNumber: 6,
       ayah: 70,
       title: "دنیا کے دھوکے سے قرآن کے ذریعے خبردار کرنا",
       body:
@@ -74,6 +85,8 @@ export const PAGE_189 = {
         "ان کے لیے کھولتا ہوا پانی اور درد ناک عذاب ہے، کیونکہ وہ انکار کرتے رہے۔",
     },
     {
+      key: "6:71",
+      surahNumber: 6,
       ayah: 71,
       title: "ہدایت کے بعد الٹے پاؤں نہ لوٹنا",
       body:
@@ -91,17 +104,17 @@ export const PAGE_189 = {
  * the uploaded page carries none of its own. Fractions of the image, 0..1.
  */
 export const PAGE_189_DEFAULT_BOXES: Record<string, { x0: number; y0: number; x1: number; y1: number }[]> = {
-  "68": [{ x0: 0.0332, y0: 0.0462, x1: 0.9653, y1: 0.1175 }],
-  "69": [
+  "6:68": [{ x0: 0.0332, y0: 0.0462, x1: 0.9653, y1: 0.1175 }],
+  "6:69": [
     { x0: 0.0332, y0: 0.1175, x1: 0.9653, y1: 0.186 },
     { x0: 0.2755, y0: 0.186, x1: 0.9653, y1: 0.2531 },
   ],
-  "70": [
+  "6:70": [
     { x0: 0.0332, y0: 0.186, x1: 0.2755, y1: 0.2531 },
     { x0: 0.0332, y0: 0.2531, x1: 0.9653, y1: 0.5916 },
     { x0: 0.4491, y0: 0.5916, x1: 0.9653, y1: 0.6594 },
   ],
-  "71": [
+  "6:71": [
     { x0: 0.0332, y0: 0.5916, x1: 0.4491, y1: 0.6594 },
     { x0: 0.0332, y0: 0.6594, x1: 0.9653, y1: 0.9329 },
   ],

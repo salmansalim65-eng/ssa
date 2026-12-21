@@ -27,7 +27,6 @@ export function MushafReader({
   surah,
   juz,
   pageNumber,
-  surahNumber,
   sections,
   boxes,
   imageUrl,
@@ -39,7 +38,6 @@ export function MushafReader({
   surah: string;
   juz: string;
   pageNumber: number;
-  surahNumber: number;
   sections: readonly AyahSection[];
   boxes: Record<string, Box[]>;
   imageUrl: string | null;
@@ -49,8 +47,10 @@ export function MushafReader({
   cropTop: number;
   cropBottom: number;
 }) {
-  const [selected, setSelected] = useState<number | null>(null);
-  const section = sections.find((s) => s.ayah === selected) ?? null;
+  // An ayah is identified by "sūra:ayah", not by its number: a page can carry
+  // the end of one sūra and the start of the next, and both have an ayah 3.
+  const [selected, setSelected] = useState<string | null>(null);
+  const section = sections.find((s) => s.key === selected) ?? null;
   // Whole page by default: a muṣḥaf page is read as a page, and one that
   // overflows the screen has to be scrolled to be taken in at all.
   const [fit, setFit] = useState(true);
@@ -80,15 +80,15 @@ export function MushafReader({
         {/* The chosen ayah heads the column: its words, its translation and
             its recitation are what somebody wants the moment they tap it, and
             under the notes they would be a scroll away. */}
-        {section && <AyahPanel section={section} surahNumber={surahNumber} />}
+        {section && <AyahPanel section={section} />}
 
         {sections.map((s) => {
-          const on = s.ayah === selected;
+          const on = s.key === selected;
           return (
             <button
-              key={s.ayah}
+              key={s.key}
               type="button"
-              onClick={() => setSelected(on ? null : s.ayah)}
+              onClick={() => setSelected(on ? null : s.key)}
               aria-pressed={on}
               className={cn(
                 "block w-full rounded-lg border px-4 py-3 text-right transition-colors",
@@ -100,15 +100,28 @@ export function MushafReader({
             >
               <h3 className="font-nastaliq text-lg font-bold text-foreground sm:text-xl">
                 <span className="ms-2 text-muted-foreground">{toArabicDigits(s.ayah)}</span>
-                {s.title}
+                {s.title ?? "تفسیر ابھی درج نہیں"}
               </h3>
-              <p className="font-nastaliq mt-1 text-base leading-loose font-semibold text-foreground/90 sm:text-lg">
-                {s.body}
-              </p>
-              <p className="font-nastaliq mt-1.5 text-xs text-muted-foreground">
-                {s.source}
-                {s.spans ? ` — ${s.spans}` : ""}
-              </p>
+              {/* The translation is somebody else's words and the tafsīr is
+                  the class's own, so they are not set alike: the translation
+                  is quieter, against a rule, and the tafsīr is the body type
+                  of the column. A page brought in from a printing has the
+                  translation and nothing else until it is taught. */}
+              {s.body ? (
+                <p className="font-nastaliq mt-1 text-base leading-loose font-semibold text-foreground/90 sm:text-lg">
+                  {s.body}
+                </p>
+              ) : s.translation ? (
+                <p className="font-nastaliq mt-1 border-e-2 border-emerald-300/70 pe-2.5 text-base leading-loose text-muted-foreground sm:text-lg dark:border-emerald-800">
+                  {s.translation}
+                </p>
+              ) : null}
+              {s.source || s.spans ? (
+                <p className="font-nastaliq mt-1.5 text-xs text-muted-foreground">
+                  {s.source}
+                  {s.spans ? `${s.source ? " — " : ""}${s.spans}` : ""}
+                </p>
+              ) : null}
             </button>
           );
         })}
@@ -186,15 +199,15 @@ export function MushafReader({
                     what you press — the notes beside it are a second way in,
                     not the only one. */}
                 {sections.map((s) =>
-                  (boxes[String(s.ayah)] ?? []).map((b, i) => {
-                    const on = s.ayah === selected;
+                  (boxes[s.key] ?? []).map((b, i) => {
+                    const on = s.key === selected;
                     const at = place(b, cropTop, visible);
                     if (!at) return null;
                     return (
                       <button
-                        key={`${s.ayah}-${i}`}
+                        key={`${s.key}-${i}`}
                         type="button"
-                        onClick={() => setSelected(on ? null : s.ayah)}
+                        onClick={() => setSelected(on ? null : s.key)}
                         aria-label={`آیت ${toArabicDigits(s.ayah)}`}
                         aria-pressed={on}
                         className={cn(
@@ -222,12 +235,12 @@ export function MushafReader({
 }
 
 /** The chosen ayah's own words, its translation, and its recitation. */
-function AyahPanel({ section, surahNumber }: { section: AyahSection; surahNumber: number }) {
+function AyahPanel({ section }: { section: AyahSection }) {
   return (
     <section className="rounded-lg border border-emerald-300 bg-emerald-50/70 px-4 py-3 dark:border-emerald-800 dark:bg-emerald-950/30" dir="rtl">
       <div className="flex items-center justify-between gap-2">
         <h3 className="font-nastaliq text-lg font-bold">منتخب آیت {toArabicDigits(section.ayah)} — ترجمہ</h3>
-        <Recitation surahNumber={surahNumber} ayah={section.ayah} />
+        <Recitation surahNumber={section.surahNumber} ayah={section.ayah} />
       </div>
       {section.arabic ? (
         <p className="mt-2 text-xl leading-[2.4] font-medium" lang="ar">

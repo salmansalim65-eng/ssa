@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import Image from "next/image";
 import { AlertTriangleIcon, LoaderIcon, MaximizeIcon, MinimizeIcon, PauseIcon, Volume2Icon } from "lucide-react";
 
@@ -56,9 +56,25 @@ export function MushafReader({
   const [fit, setFit] = useState(true);
   // How much of the image is actually shown, once the phone's bars are off.
   const visible = Math.max(0.0001, 1 - cropTop - cropBottom);
+  // The shape of what is shown — the image less the phone's bars. Fitted to
+  // the height, the page needs exactly this much width and no more.
+  const shownRatio = imageWidth / (imageHeight * visible);
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,46%)]">
+    <div
+      className="grid gap-4 lg:grid-cols-(--mushaf-cols)"
+      style={
+        {
+          // Fitted, the page column is only as wide as the page itself needs,
+          // so the width it used to waste beside it goes to the tafsir. The
+          // old share is kept as a ceiling, for a screen tall enough that the
+          // page would otherwise crowd the notes out.
+          "--mushaf-cols": fit
+            ? `minmax(0,1fr) min(calc((100vh - 9rem) * ${shownRatio.toFixed(5)} + 1.25rem), 46%)`
+            : "minmax(0,1fr) minmax(0,46%)",
+        } as CSSProperties
+      }
+    >
       {/* The class's tafsīr of the whole page — left */}
       <div className="order-2 space-y-3 lg:order-1">
         {/* The chosen ayah heads the column: its words, its translation and
@@ -132,7 +148,7 @@ export function MushafReader({
             // than the image and sliding the image up inside it. The stored
             // geometry stays in FULL-image fractions and is mapped onto what
             // is left (`place`), so hiding them never moves a mark.
-            <div className={cn("overflow-auto", fit ? "flex justify-center" : "")}>
+            <div className={cn("overflow-auto", fit ? "flex justify-end" : "")}>
               <div
                 className="relative inline-block overflow-hidden align-top"
                 style={{

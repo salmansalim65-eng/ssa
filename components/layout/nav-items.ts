@@ -32,6 +32,7 @@ import {
   CalendarRangeIcon,
   TagsIcon,
   NotebookPenIcon,
+  NotebookTabsIcon,
 } from "lucide-react";
 
 export interface NavItem {
@@ -60,7 +61,12 @@ export const navSections: NavSection[] = [
   },
   {
     label: "Class Notes",
-    items: [{ label: "Class Notes", href: "/class-notes", icon: NotebookPenIcon, module: "class_notes" }],
+    items: [
+      { label: "Class Notes", href: "/class-notes", icon: NotebookPenIcon, module: "class_notes" },
+      // no module: a personal notebook is every signed-in person's own, and
+      // there is nothing to grant anybody a view of
+      { label: "My Notes", href: "/notes", icon: NotebookTabsIcon },
+    ],
   },
   {
     label: "Assets",

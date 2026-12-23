@@ -19,10 +19,19 @@ const mono = Geist_Mono({
 
 // Urdu in the class notes is read, not skimmed, and Inter cannot set it at all:
 // it has no Urdu letterforms and the browser falls back to whatever Naskh face
-// the machine happens to carry. Noto Nastaliq Urdu is the nastaʿlīq hand those
-// notes are written in. (Alvi Nastaleeq, which the tafsīr pages are typeset in,
-// is licensed and is not served by Google Fonts — this is its open counterpart,
-// the same hand, a different cut.)
+// the machine happens to carry. The face served here is NOTO NASTALIQ URDU,
+// and it is not called anything else anywhere in this app.
+//
+// Alvi Nastaleeq — the hand the printed tafsīrs are typeset in — is a
+// different, proprietary face. It is not on Google Fonts and it is not in this
+// repository, and no substitute is passed off as it. To actually serve it, two
+// things are needed and neither can be found from here:
+//   1. the font file itself (.ttf/.otf), from its publisher; and
+//   2. a licence that covers WEBFONT EMBEDDING — a desktop licence does not,
+//      and nor does owning a copy through InPage or a design suite.
+// With both in hand it drops in: the file under public/fonts, an @font-face
+// beside the `font-nastaliq` utility in globals.css, and that utility's
+// font-family list gains it in front. Nothing else in the app would change.
 const nastaliq = Noto_Nastaliq_Urdu({
   variable: "--font-nastaliq",
   subsets: ["arabic"],

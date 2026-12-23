@@ -35,6 +35,7 @@ import {
 } from "@/features/class-notes/actions";
 import { NOTE_KINDS, type NoteKind } from "@/features/class-notes/schemas";
 import { SURAHS } from "@/lib/class-notes/surahs";
+import { looksUrdu, tafsirSource } from "@/lib/class-notes/tafsir-source";
 import { isTafsir } from "@/lib/class-notes/tafsir";
 import { ShareTopicButton } from "../share-topic-button";
 
@@ -396,7 +397,18 @@ function TopicCard({
           <Input value={title} onChange={(e) => setTitle(e.target.value)} dir="auto" aria-label="Topic" className="max-w-lg" />
         ) : (
           <div className="min-w-0">
-            <h1 className="border-b pb-1 text-2xl font-medium tracking-wide sm:text-3xl" dir="auto">
+            {/* The topic's own name — the sūra and the page it covers. In
+                Urdu it is set in the same hand as the notes under it, and with
+                the room nastaʿlīq needs; in English it stays as it was. */}
+            <h1
+              className={cn(
+                "border-b pb-1 font-medium tracking-wide",
+                looksUrdu(topic.title)
+                  ? "font-nastaliq text-[22px] leading-[2] sm:text-[26px]"
+                  : "text-2xl sm:text-3xl",
+              )}
+              dir="auto"
+            >
               <span className="mr-2 text-muted-foreground">{index}.</span>
               {topic.title}
             </h1>
@@ -445,12 +457,37 @@ function TopicCard({
           <ol className="divide-y rounded-lg border border-border/60 bg-card/85">
             {topic.items.map((it) => (
               <li key={it.id} className={cn("px-4 py-2.5", it.needs_verification && "bg-warning/10")}>
-                <div className="flex items-start gap-3">
-                  <span className={cn("mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium", KIND_STYLE[it.kind])}>
-                    {KIND_LABEL[it.kind]}
-                  </span>
+                {/* On a phone the corner mark goes ABOVE the point rather than
+                    beside it: 390px shared with a label leaves a nastaʿlīq line
+                    six words wide, which is not reading. */}
+                <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:gap-3">
+                  {/* A tafsīr point is read, not filed: "Point" on every one of
+                      them says nothing and takes the eye first. The other kinds
+                      are rare enough to still be worth naming. */}
+                  {it.kind !== "point" && (
+                    <span
+                      className={cn(
+                        "mt-0.5 shrink-0 self-start rounded px-1.5 py-0.5 text-[11px] font-medium",
+                        KIND_STYLE[it.kind],
+                      )}
+                    >
+                      {KIND_LABEL[it.kind]}
+                    </span>
+                  )}
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm leading-relaxed whitespace-pre-wrap" dir="auto">
+                    {/* Urdu is set in nastaʿlīq at reading size — the hand hangs
+                        its words on a steep diagonal and needs the room. The
+                        text decides, not the course: this notebook also holds
+                        classes taught in English. */}
+                    <p
+                      className={cn(
+                        "whitespace-pre-wrap",
+                        looksUrdu(it.body)
+                          ? "font-nastaliq text-[21px] leading-[2.25] md:text-[24px]"
+                          : "text-sm leading-relaxed",
+                      )}
+                      dir="auto"
+                    >
                       {it.body}
                     </p>
                     {it.ayah_key && (
@@ -465,11 +502,22 @@ function TopicCard({
                       </p>
                     )}
                   </div>
-                  {it.source === "assistant" && (
-                    <span title="Written by Sara" className="shrink-0 text-muted-foreground">
-                      <SparklesIcon className="size-3.5" />
-                    </span>
-                  )}
+                  <div className="order-first flex shrink-0 flex-row items-center gap-1.5 self-end sm:order-none sm:flex-col sm:items-end sm:self-auto">
+                    {/* Whose point this is, in the corner — taken from the
+                        tafsīr the note itself names. A note that names none
+                        carries no label rather than a guessed one. The sources
+                        in full keep their own place at the end of the topic. */}
+                    {it.kind === "point" && tafsirSource(it.body) && (
+                      <span className="font-nastaliq rounded bg-muted px-1.5 py-0.5 text-[13px] leading-tight whitespace-nowrap text-muted-foreground">
+                        {tafsirSource(it.body)}
+                      </span>
+                    )}
+                    {it.source === "assistant" && (
+                      <span title="Written by Sara" className="text-muted-foreground">
+                        <SparklesIcon className="size-3.5" />
+                      </span>
+                    )}
+                  </div>
                 </div>
               </li>
             ))}

@@ -1,11 +1,12 @@
 import Link from "next/link";
-import { BookOpenIcon, ChevronDownIcon, PlugIcon, SearchIcon, XIcon } from "lucide-react";
+import { BookOpenIcon, PlugIcon, SearchIcon, XIcon } from "lucide-react";
 
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { AddTopicForm, ClassEditor, type ClassData } from "./[id]/class-editor";
 import { NewClassDialog } from "./new-class-dialog";
 import { NotebookPanes } from "./notebook-panes";
+import { CoursePicker } from "./course-picker";
 
 const dmy = (iso: string) => formatDate(iso).replaceAll("-", "/");
 
@@ -72,26 +73,12 @@ export function NotebookView({
     <div className="-mt-2 space-y-0">
       {/* Notebook (course) and its class tabs */}
       <div className="flex items-end gap-2">
-        <details className="relative shrink-0 self-center">
-          <summary className="flex cursor-pointer list-none items-center gap-1 rounded-md px-2 py-1.5 text-sm font-semibold tracking-wide uppercase hover:bg-accent">
-            {course?.name ?? "No course"} <ChevronDownIcon className="size-4" />
-          </summary>
-          <div className="absolute left-0 z-20 mt-1 max-h-80 w-64 overflow-y-auto rounded-md border bg-popover p-1 shadow-md">
-            {courses.map((c) => (
-              <Link
-                key={c.id}
-                href={href({ course: c.id })}
-                className={cn(
-                  "block rounded px-3 py-1.5 text-sm hover:bg-accent",
-                  c.id === courseId && "bg-accent font-semibold",
-                )}
-              >
-                {c.name}
-              </Link>
-            ))}
-            {!courses.length && <p className="px-3 py-1.5 text-sm text-muted-foreground">No courses yet</p>}
-          </div>
-        </details>
+        <CoursePicker
+          courses={courses}
+          courseId={courseId}
+          label={course?.name ?? "No course"}
+          href={(next) => href(next)}
+        />
         <nav className="flex min-w-0 flex-1 items-end gap-1 overflow-x-auto pt-1" aria-label="Classes">
           {pages.map((p, i) => {
             const active = p.id === selectedId;

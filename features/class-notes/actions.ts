@@ -108,6 +108,30 @@ export async function updateClassHeader(id: string, input: ClassHeaderInput): Pr
   }
 }
 
+/**
+ * Which sūra this class reads, so its own pages of the muṣḥaf open from its
+ * tab. Null unlinks it; the pages themselves are untouched either way.
+ */
+export async function setClassSurah(id: string, surah: number | null): Promise<Result> {
+  try {
+    if (surah !== null && (!Number.isInteger(surah) || surah < 1 || surah > 114))
+      return { error: "Pick a sūra between 1 and 114." };
+    const { userId, db } = await ctx("edit");
+    const { data, error } = await db
+      .from("class_sessions")
+      .update({ surah, updated_by: userId, updated_at: new Date().toISOString() })
+      .eq("id", id)
+      .select("id");
+    if (error) return { error: error.message };
+    if (!data?.length) return { error: "The class was not changed (not found, or no right to edit)." };
+    revalidatePath(BASE);
+    revalidatePath(`${BASE}/${id}`);
+    return {};
+  } catch (e) {
+    return fail(e);
+  }
+}
+
 export async function setClassStatus(id: string, status: "draft" | "final"): Promise<Result> {
   try {
     const { userId, db } = await ctx("edit");
@@ -217,7 +241,7 @@ export async function saveTopicNotes(classId: string, topicId: string, items: No
     const { userId, db } = await ctx("edit");
     const { data: current, error } = await db
       .from("class_note_items")
-      .select("id, kind, body, needs_verification, verification_note, position, source")
+      .select("id, kind, body, needs_verification, verification_note, position, source, ayah_key")
       .eq("topic_id", topicId);
     if (error) return { error: error.message };
     const byId = new Map((current ?? []).map((c) => [c.id as string, c]));
@@ -230,13 +254,15 @@ export async function saveTopicNotes(classId: string, topicId: string, items: No
     const now = new Date().toISOString();
     for (const [position, it] of parsed.data.entries()) {
       const note = it.verification_note?.trim() || null;
+      const ayah = it.ayah_key ?? null;
       const old = it.id ? byId.get(it.id) : undefined;
       if (old) {
         const changed =
           old.kind !== it.kind ||
           old.body !== it.body ||
           old.needs_verification !== it.needs_verification ||
-          (old.verification_note ?? null) !== note;
+          (old.verification_note ?? null) !== note ||
+          ((old as { ayah_key?: string | null }).ayah_key ?? null) !== ayah;
         if (!changed && old.position === position) continue;
         const { error: ue } = await db
           .from("class_note_items")
@@ -245,6 +271,7 @@ export async function saveTopicNotes(classId: string, topicId: string, items: No
             body: it.body,
             needs_verification: it.needs_verification,
             verification_note: note,
+            ayah_key: ayah,
             position,
             ...(changed ? { source: "manual", updated_at: now } : {}),
           })
@@ -257,6 +284,7 @@ export async function saveTopicNotes(classId: string, topicId: string, items: No
           body: it.body,
           needs_verification: it.needs_verification,
           verification_note: note,
+          ayah_key: ayah,
           position,
           source: "manual",
         });

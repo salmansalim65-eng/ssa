@@ -5,9 +5,11 @@ import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/permissions";
 import { createClient } from "@/lib/supabase/server";
 import type { AyahSection } from "@/lib/class-notes/mushaf-page-189";
+import { groupNotesByAyah, type NoteRow } from "@/lib/class-notes/ayah-notes";
 import { TAJ_EDITION } from "@/lib/class-notes/taj-edition";
 
 const BUCKET = "mushaf";
+
 /** The teacher's own photographed pages, as against an imported printing. */
 const OWN_SCAN = "own-scan";
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -162,6 +164,18 @@ export async function loadTajPage(pageNumber: number) {
     ]),
   );
 
+  // What the class has written about the ayahs ON THIS PAGE, asked for by
+  // ayah and not by page. RLS already keeps this to the company's own classes,
+  // through the topic and the class above it.
+  const { data: written } = await supabase
+    .schema("core")
+    .from("class_note_items")
+    .select("ayah_key, kind, body, needs_verification, position, topic:class_topics(title)")
+    .in("ayah_key", keys.length > 0 ? keys : ["-"])
+    .order("position");
+
+  const notes = groupNotesByAyah((written ?? []) as unknown as NoteRow[], keys);
+
   const sections: AyahSection[] = pairs.map(([surah, ayah]) => {
     const key = `${surah}:${ayah}`;
     const t = text.get(key);
@@ -171,6 +185,7 @@ export async function loadTajPage(pageNumber: number) {
       ayah,
       arabic: t?.arabic ?? undefined,
       translation: t?.translation ?? undefined,
+      notes: notes.get(key) ?? [],
     };
   });
 
@@ -210,4 +225,23 @@ export async function importedTajPages(): Promise<{ page: number; fromPdf: boole
     page: Number(r.page_number),
     fromPdf: String(r.source ?? "").startsWith("Taj Company 16-line PDF"),
   }));
+}
+
+/**
+ * The pages of the imported printing that carry a sūra, in order.
+ *
+ * Asked of the pages themselves rather than of a table of where each sūra
+ * begins: a page that was never imported has no business in the list, and the
+ * last page of a sūra is usually shared with the next one, which the page's
+ * own list of ayahs settles and a lookup table would not.
+ */
+export async function surahTajPages(surah: number): Promise<number[]> {
+  await requirePermission("class_notes", "view");
+  if (!Number.isInteger(surah) || surah < 1 || surah > 114) return [];
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .schema("core")
+    .rpc("mushaf_pages_for_surah", { p_edition: TAJ_EDITION, p_surah: surah });
+  if (error) return [];
+  return ((data ?? []) as { page_number: number }[]).map((r) => Number(r.page_number));
 }

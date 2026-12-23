@@ -30,6 +30,25 @@ export type AyahSection = {
   /** The ayah itself, for the translation panel. Only where one is shown. */
   arabic?: string;
   translation?: string;
+  /**
+   * What the class has written about THIS ayah, from the class notes.
+   *
+   * Tied to the ayah and not to the page, so it follows the ayah into any
+   * printing — and so a page that carries the end of one sūra and the start of
+   * the next shows each ayah's own notes and never the other's. Empty means
+   * the ayah has not been taught yet, which is said rather than filled in: a
+   * translation is not a tafsīr and is never shown in its place.
+   */
+  notes?: readonly AyahNote[];
+};
+
+export type AyahNote = {
+  /** point, example or reference — the class's own kinds. */
+  kind: string;
+  body: string;
+  /** The class and topic it was written under, so it can be found again. */
+  from?: string;
+  needsVerification?: boolean;
 };
 
 export const PAGE_189 = {

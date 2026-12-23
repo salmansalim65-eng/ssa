@@ -4,6 +4,7 @@ import { hasPermission } from "@/lib/auth/permissions";
 import { requireUser } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import type { ClassData } from "./[id]/class-editor";
+import { surahTajPages } from "@/features/class-notes/mushaf-actions";
 import { NotebookView, type ListRow, type SearchHit } from "./notebook-view";
 
 export const metadata = { title: "Class Notes" };
@@ -92,7 +93,7 @@ export default async function ClassNotesPage({ searchParams }: { searchParams: P
     const { data } = await db
       .from("class_sessions")
       .select(
-        "id, title, class_date, status, updated_at, course:class_courses(name), topics:class_topics(id, title, position, created_at, items:class_note_items(id, kind, body, needs_verification, verification_note, position, source, created_at))",
+        "id, title, class_date, status, updated_at, surah, course:class_courses(name), topics:class_topics(id, title, position, created_at, items:class_note_items(id, kind, body, needs_verification, verification_note, ayah_key, position, source, created_at))",
       )
       .eq("id", selectedId)
       .maybeSingle();
@@ -108,10 +109,15 @@ export default async function ClassNotesPage({ searchParams }: { searchParams: P
     }
   }
 
+  // The pages of the muṣḥaf this class is read off — only when it says which
+  // sūra it reads, and only the pages actually imported.
+  const mushafPages = selected?.surah ? await surahTajPages(selected.surah) : [];
+
   return (
     <NotebookView
       courses={courses}
       courseId={courseId}
+      mushafPages={mushafPages}
       pages={pages}
       selectedId={selectedId}
       selected={selected}

@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { PageHeader } from "@/components/ui/page-header";
 import { hasPermission } from "@/lib/auth/permissions";
-import { loadTajPage } from "@/features/class-notes/mushaf-actions";
+import { importedTajPages, loadTajPage } from "@/features/class-notes/mushaf-actions";
 import { TAJ_FIRST_PAGE, TAJ_LABEL, TAJ_LAST_PAGE } from "@/lib/class-notes/taj-edition";
 import { MushafReader } from "../../mushaf-reader";
 
@@ -34,6 +34,16 @@ export default async function TajMushafPage({ params }: { params: Promise<{ page
   const data = await loadTajPage(n);
   if (!data) notFound();
 
+  // Previous and next are the pages either side of this one in the PRINTED
+  // book — which is what turning a page means — and they are offered only
+  // when that page has actually been imported. A muṣḥaf brought in a run at a
+  // time has gaps, and an arrow that lands on a page nobody imported is an
+  // arrow that leads to "not found"; an arrow that jumps the gap to a page in
+  // another sūra is worse, because it looks like it worked.
+  const inHand = new Set((await importedTajPages()).map((p) => p.page));
+  const prev = inHand.has(n - 1) ? n - 1 : null;
+  const next = inHand.has(n + 1) ? n + 1 : null;
+
   const first = data.sections.at(0);
   const last = data.sections.at(-1);
   const range =
@@ -52,14 +62,14 @@ export default async function TajMushafPage({ params }: { params: Promise<{ page
         description="دائیں مصحف میں آیت پر کلک کریں — وہی آیت دونوں طرف سبز ہو گی اور اس کا ترجمہ اوپر کھلے گا۔"
         actions={
           <span className="flex items-center gap-2 text-sm">
-            {n > TAJ_FIRST_PAGE && (
-              <Link href={`/class-notes/mushaf/taj/${n - 1}`} className="rounded-md border px-2.5 py-1 hover:bg-accent">
-                ← پچھلا
+            {prev !== null && (
+              <Link href={`/class-notes/mushaf/taj/${prev}`} className="font-nastaliq rounded-md border px-2.5 py-1 hover:bg-accent">
+                ← پچھلا ({arabicDigits(prev)})
               </Link>
             )}
-            {n < TAJ_LAST_PAGE && (
-              <Link href={`/class-notes/mushaf/taj/${n + 1}`} className="rounded-md border px-2.5 py-1 hover:bg-accent">
-                اگلا →
+            {next !== null && (
+              <Link href={`/class-notes/mushaf/taj/${next}`} className="font-nastaliq rounded-md border px-2.5 py-1 hover:bg-accent">
+                اگلا ({arabicDigits(next)}) →
               </Link>
             )}
           </span>
@@ -81,7 +91,8 @@ export default async function TajMushafPage({ params }: { params: Promise<{ page
 
       <p className="text-xs text-muted-foreground" dir="rtl">
         <span className="font-nastaliq">
-          ترجمہ: فتح محمد جالندھری۔ تفسیر وہی ہے جو درس میں لکھی جائے — ابھی اس صفحے پر درج نہیں۔
+          ترجمہ: فتح محمد جالندھری — یہ تفسیر نہیں۔ تفسیر وہی ہے جو کلاس نوٹس میں اسی آیت (مثلاً ۱۷:۱) کے ساتھ لکھی جائے؛ جس آیت
+          کی نہ لکھی ہو وہاں «تفسیر ابھی درج نہیں» رہے گا۔
         </span>
       </p>
     </div>

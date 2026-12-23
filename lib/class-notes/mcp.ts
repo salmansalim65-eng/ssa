@@ -94,6 +94,12 @@ export const MCP_TOOLS = [
                     text: { type: "string", description: "The note, in full" },
                     needs_verification: { type: "boolean" },
                     verification_note: { type: "string", description: "What is unclear and needs checking" },
+                    ayah: {
+                      type: "string",
+                      pattern: "^[0-9]{1,3}:[0-9]{1,3}$",
+                      description:
+                        'The ayah this note explains, as "surah:ayah" — 17:1 for Bani Israeel, ayah 1. Give it for a tafsir note so the note shows beside that ayah on the mushaf page. Never a page number, and never guessed: leave it out if the class did not say which ayah.',
+                    },
                   },
                   required: ["kind", "text"],
                   additionalProperties: false,
@@ -185,6 +191,7 @@ const INSTRUCTIONS =
   "SSA Class Notes. Find the class with find_classes and read it with get_class (its topics and notes). " +
   "Write the class as WRITTEN notes, topic by topic: every point, example and reference said in class, in detail — not a short summary; do not drop anything. " +
   "Never invent: anything unclear (a word, a name, a verse, hadith or book reference) gets needs_verification with what is unclear. " +
+  'In a tafsir class, tag each note with the ayah it explains ("surah:ayah", e.g. 17:1) so it shows beside that ayah on the mushaf page; leave it out rather than guess. ' +
   "No audio is sent or stored here. Show the user the full notes first; call save_class_notes only after they approve. " +
   "Save into the same class and its matching topics; sending again replaces your earlier notes (no second copy). " +
   "You cannot make a class: if it does not exist, ask the user to add it in SSA › Class Notes. Show dates to the user as dd/mm/yyyy.";

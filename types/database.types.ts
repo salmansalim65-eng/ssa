@@ -327,6 +327,10 @@ export interface Database {
         Args: Record<string, never>;
         Returns: string;
       };
+      mushaf_pages_for_surah: {
+        Args: { p_edition: string; p_surah: number };
+        Returns: { page_number: number }[];
+      };
       user_has_permission: {
         Args: { p_module_key: string; p_action: PermissionAction };
         Returns: boolean;

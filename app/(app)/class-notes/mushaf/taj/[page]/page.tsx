@@ -59,7 +59,7 @@ export default async function TajMushafPage({ params }: { params: Promise<{ page
         eyebrow={`Class Notes · TAFSEER · ${TAJ_LABEL}`}
         title={`${data.surahLabel} | صفحہ ${arabicDigits(n)} | ${range}`}
         backHref="/class-notes/mushaf/taj"
-        description="دائیں مصحف میں آیت پر کلک کریں — وہی آیت دونوں طرف سبز ہو گی اور اس کا ترجمہ اوپر کھلے گا۔"
+        description="دائیں مصحف میں آیت پر کلک کریں — وہی آیت سبز ہو گی اور صرف اسی کا ترجمہ اور تفسیر کھلے گی۔"
         actions={
           <span className="flex items-center gap-2 text-sm">
             {prev !== null && (

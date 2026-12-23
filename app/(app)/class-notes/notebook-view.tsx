@@ -3,6 +3,7 @@ import { BookOpenIcon, PlugIcon, SearchIcon, XIcon } from "lucide-react";
 
 import { formatDate } from "@/lib/format";
 import { isTafsir } from "@/lib/class-notes/tafsir";
+import { isSurahSummary } from "@/lib/class-notes/tafsir-source";
 import { cn } from "@/lib/utils";
 import { AddTopicForm, ClassEditor, type ClassData } from "./[id]/class-editor";
 import { NewClassDialog } from "./new-class-dialog";
@@ -73,6 +74,31 @@ export function NotebookView({
     Object.entries(p).forEach(([k, v]) => v && u.set(k, v));
     const s = u.toString();
     return s ? `/class-notes?${s}` : "/class-notes";
+  };
+
+  const summaries = topics.filter((t) => isSurahSummary(t.title));
+  const lessons = topics.filter((t) => !isSurahSummary(t.title));
+
+  const topicLink = (t: (typeof topics)[number]) => {
+    const active = t.id === pageId;
+    const flagged = t.items.some((i) => i.needs_verification);
+    return (
+      <li key={t.id}>
+        <Link
+          href={href({ course: courseId, class: selectedId, topic: t.id })}
+          aria-current={active ? "page" : undefined}
+          className={cn(
+            "mx-2 flex items-center gap-2 rounded-md px-3 py-2 text-sm",
+            active ? "bg-background font-semibold shadow-xs" : "hover:bg-background/60",
+          )}
+        >
+          <span className="min-w-0 flex-1 truncate" dir="auto">
+            {t.title}
+          </span>
+          {flagged && <span className="size-1.5 shrink-0 rounded-full bg-amber-500" title="Needs verifying" />}
+        </Link>
+      </li>
+    );
   };
 
   return (
@@ -168,6 +194,16 @@ export function NotebookView({
               )}
             </form>
           </div>
+          {/* The sūra's summary is about all of it, not one of its pages, so
+              it stands on its own ahead of the numbered ones. */}
+          {summaries.length > 0 && !hits && (
+            <div className="mb-2 border-b pb-2" dir="rtl">
+              <h2 className="font-nastaliq px-5 pb-1 text-xs font-semibold tracking-wide text-muted-foreground">
+                خلاصۂ سورت
+              </h2>
+              <ul>{summaries.map(topicLink)}</ul>
+            </div>
+          )}
           {/* The pages of the muṣḥaf this class is read off, down the Pages
               sidebar where its topics are — the two things you turn to while
               reading, in one place and in reading order. The top of the page
@@ -224,27 +260,7 @@ export function NotebookView({
                     </Link>
                   </li>
                 ))
-              : topics.map((t) => {
-                  const active = t.id === pageId;
-                  const flagged = t.items.some((i) => i.needs_verification);
-                  return (
-                    <li key={t.id}>
-                      <Link
-                        href={href({ course: courseId, class: selectedId, topic: t.id })}
-                        aria-current={active ? "page" : undefined}
-                        className={cn(
-                          "mx-2 flex items-center gap-2 rounded-md px-3 py-2 text-sm",
-                          active ? "bg-background font-semibold shadow-xs" : "hover:bg-background/60",
-                        )}
-                      >
-                        <span className="min-w-0 flex-1 truncate" dir="auto">
-                          {t.title}
-                        </span>
-                        {flagged && <span className="size-1.5 shrink-0 rounded-full bg-amber-500" title="Needs verifying" />}
-                      </Link>
-                    </li>
-                  );
-                })}
+              : lessons.map(topicLink)}
             {hits && !hits.length && <li className="px-5 py-3 text-sm text-muted-foreground">Nothing in this course matches.</li>}
             {!hits && selected && !topics.length && (
               <li className="px-5 py-3 text-sm text-muted-foreground">No topics in this class yet.</li>

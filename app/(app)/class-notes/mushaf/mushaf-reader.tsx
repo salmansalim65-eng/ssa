@@ -6,6 +6,8 @@ import { AlertTriangleIcon, LoaderIcon, MaximizeIcon, MinimizeIcon, PauseIcon, V
 
 import { cn } from "@/lib/utils";
 import type { AyahSection } from "@/lib/class-notes/mushaf-page-189";
+import { parseTafsirNote } from "@/lib/class-notes/tafsir-source";
+import { TafsirPassages, URDU_READING } from "../tafsir-passages";
 
 export type Box = { x0: number; y0: number; x1: number; y1: number };
 
@@ -51,6 +53,16 @@ export function MushafReader({
   // the end of one sūra and the start of the next, and both have an ayah 3.
   const [selected, setSelected] = useState<string | null>(null);
   const section = sections.find((s) => s.key === selected) ?? null;
+  const panel = useRef<HTMLDivElement | null>(null);
+  // Pressing an ayah opens that ayah's tafsīr and no other. On a phone the
+  // page fills the screen and the tafsīr opens beneath it, so it is brought
+  // into view; otherwise the press would seem to do nothing.
+  const press = (key: string) => {
+    const opening = key !== selected;
+    setSelected(opening ? key : null);
+    if (opening && window.matchMedia("(max-width: 1023px)").matches)
+      requestAnimationFrame(() => panel.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
   // Whole page by default: a muṣḥaf page is read as a page, and one that
   // overflows the screen has to be scrolled to be taken in at all.
   const [fit, setFit] = useState(true);
@@ -62,7 +74,7 @@ export function MushafReader({
 
   return (
     <div
-      className="grid gap-4 lg:grid-cols-(--mushaf-cols)"
+      className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-(--mushaf-cols)"
       style={
         {
           // Fitted, the page column is only as wide as the page itself needs,
@@ -80,81 +92,41 @@ export function MushafReader({
         {/* The chosen ayah heads the column: its words, its translation and
             its recitation are what somebody wants the moment they tap it, and
             under the notes they would be a scroll away. */}
-        {section && <AyahPanel section={section} />}
+        <div ref={panel} className="scroll-mt-4">
+          {section ? (
+            <div className="space-y-3">
+              <AyahPanel section={section} />
+              <AyahTafsir section={section} />
+            </div>
+          ) : (
+            <p className="font-nastaliq rounded-lg border border-dashed px-4 py-3 text-base text-muted-foreground" dir="rtl">
+              تفسیر کھولنے کے لیے آیت دبائیں
+            </p>
+          )}
+        </div>
 
-        {sections.map((s) => {
-          const on = s.key === selected;
-          return (
-            <button
-              key={s.key}
-              type="button"
-              onClick={() => setSelected(on ? null : s.key)}
-              aria-pressed={on}
-              className={cn(
-                "block w-full rounded-lg border px-4 py-3 text-right transition-colors",
-                on
-                  ? "border-emerald-300 bg-emerald-50 dark:border-emerald-700 dark:bg-emerald-950/40"
-                  : "border-border/70 bg-card hover:bg-muted/50",
-              )}
-              dir="rtl"
-            >
-              <h3 className="font-nastaliq text-lg font-bold text-foreground sm:text-xl">
-                <span className="ms-2 text-muted-foreground">{toArabicDigits(s.ayah)}</span>
-                {s.title ?? `آیت ${toArabicDigits(s.ayah)}`}
-              </h3>
-
-              {/* The translation is somebody else's words and the tafsīr is
-                  the class's own, so they are not set alike and neither is
-                  ever labelled as the other: the translation is quieter,
-                  against a rule, and under its own name. */}
-              {s.translation ? (
-                <div className="mt-1.5 border-e-2 border-emerald-300/70 pe-2.5 dark:border-emerald-800">
-                  <span className="font-nastaliq block text-xs text-muted-foreground">ترجمہ</span>
-                  <p className="font-nastaliq text-base leading-loose text-muted-foreground sm:text-lg">
-                    {s.translation}
-                  </p>
-                </div>
-              ) : null}
-
-              {/* The tafsīr: what the class wrote about THIS ayah, and
-                  nothing else. An ayah nobody has taught yet says so — no
-                  translation stands in for it and nothing is written in. */}
-              <div className="mt-2.5">
-                <span className="font-nastaliq block text-xs text-muted-foreground">تفسیر</span>
-                {s.body ? (
-                  <p className="font-nastaliq text-base leading-loose font-semibold text-foreground/90 sm:text-lg">
-                    {s.body}
-                  </p>
-                ) : s.notes && s.notes.length > 0 ? (
-                  <ul className="space-y-1.5">
-                    {s.notes.map((n, i) => (
-                      <li key={i}>
-                        <p className="font-nastaliq text-base leading-loose font-semibold text-foreground/90 sm:text-lg">
-                          {n.body}
-                        </p>
-                        {(n.from || n.needsVerification) && (
-                          <span className="font-nastaliq text-xs text-muted-foreground">
-                            {n.from}
-                            {n.needsVerification ? `${n.from ? " — " : ""}تصدیق باقی ہے` : ""}
-                          </span>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="font-nastaliq text-sm text-muted-foreground">تفسیر ابھی درج نہیں</p>
-                )}
-              </div>
-
-              {s.source || s.spans ? (
-                <p className="font-nastaliq mt-1.5 text-xs text-muted-foreground">
-                  {s.source}
-                  {s.spans ? `${s.source ? " — " : ""}${s.spans}` : ""}
-                </p>
-              ) : null}
-            </button>
-          );
-        })}
+        {/* The page's ayahs by name: a second way in beside the page itself. */}
+        <ul className="divide-y overflow-hidden rounded-lg border border-border/70 bg-card" dir="rtl">
+          {sections.map((s) => {
+            const on = s.key === selected;
+            return (
+              <li key={s.key}>
+                <button
+                  type="button"
+                  onClick={() => press(s.key)}
+                  aria-expanded={on}
+                  className={cn(
+                    "font-nastaliq block w-full px-4 py-1.5 text-right text-lg transition-colors sm:text-xl",
+                    on ? "bg-emerald-50 font-bold dark:bg-emerald-950/40" : "hover:bg-muted/50",
+                  )}
+                >
+                  <span className="me-3 text-muted-foreground">{toArabicDigits(s.ayah)}</span>
+                  {headingOf(s) ?? `آیت ${toArabicDigits(s.ayah)}`}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
 
         {/* My own points, kept apart from what the tafsīr says. */}
         <section className="rounded-lg border border-amber-300/70 bg-amber-50/60 px-4 py-3 dark:border-amber-800/60 dark:bg-amber-950/20" dir="rtl">
@@ -201,7 +173,11 @@ export function MushafReader({
                   // taller than the window and the overflow is clipped.
                   aspectRatio: `${imageWidth} / ${imageHeight * visible}`,
                   ...(fit
-                    ? { height: "calc(100vh - 9rem)", width: "auto", maxWidth: "100%" }
+                    ? // As wide as a page of that height needs, or the screen if
+                      // that is narrower. Set by width so the shape always
+                      // holds: a fixed height on a phone squeezed the window
+                      // and slid every mark off its ayah.
+                      { width: `min(100%, calc((100vh - 9rem) * ${shownRatio.toFixed(5)}))`, height: "auto" }
                     : { width: "100%", height: "auto" }),
                 }}
               >
@@ -237,7 +213,7 @@ export function MushafReader({
                       <button
                         key={`${s.key}-${i}`}
                         type="button"
-                        onClick={() => setSelected(on ? null : s.key)}
+                        onClick={() => press(s.key)}
                         aria-label={`آیت ${toArabicDigits(s.ayah)}`}
                         aria-pressed={on}
                         className={cn(
@@ -261,6 +237,55 @@ export function MushafReader({
         </div>
       </div>
     </div>
+  );
+}
+
+/** What this ayah's notes were headed in class, when they were given a heading. */
+function headingOf(s: AyahSection): string | null {
+  if (s.title) return s.title;
+  for (const n of s.notes ?? []) {
+    const heading = parseTafsirNote(n.body)?.heading;
+    if (heading) return heading;
+  }
+  return null;
+}
+
+/**
+ * What the class wrote about this ayah, and nothing else. An ayah nobody has
+ * taught yet says so: no translation stands in for it.
+ */
+function AyahTafsir({ section: s }: { section: AyahSection }) {
+  const heading = headingOf(s);
+  return (
+    <section className="space-y-3 text-right" dir="rtl">
+      <h3 className="font-nastaliq text-xl font-bold text-emerald-800 sm:text-2xl dark:text-emerald-300">
+        تفسیر — آیت {toArabicDigits(s.ayah)}
+        {heading ? `: ${heading}` : ""}
+      </h3>
+      {s.body ? (
+        <p className={URDU_READING}>{s.body}</p>
+      ) : s.notes?.length ? (
+        s.notes.map((n, i) => {
+          const note = parseTafsirNote(n.body);
+          return (
+            <div key={i}>
+              {note ? <TafsirPassages note={note} /> : <p className={cn(URDU_READING, "whitespace-pre-wrap")}>{n.body}</p>}
+              {(n.from || n.needsVerification) && (
+                <span className="font-nastaliq text-xs text-muted-foreground">
+                  {n.from}
+                  {n.needsVerification ? `${n.from ? " — " : ""}تصدیق باقی ہے` : ""}
+                </span>
+              )}
+            </div>
+          );
+        })
+      ) : (
+        <p className="font-nastaliq text-sm text-muted-foreground">تفسیر ابھی درج نہیں</p>
+      )}
+      {(s.source || s.spans) && (
+        <p className="font-nastaliq text-xs text-muted-foreground">{[s.source, s.spans].filter(Boolean).join(" — ")}</p>
+      )}
+    </section>
   );
 }
 

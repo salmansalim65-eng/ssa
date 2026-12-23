@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { groupNotesByAyah, type NoteRow } from "@/lib/class-notes/ayah-notes";
+import { ayahsFromTopic, groupNotesByAyah, type NoteRow } from "@/lib/class-notes/ayah-notes";
 import { noteItemSchema } from "@/features/class-notes/schemas";
 
 const note = (ayah: string | null, body: string): NoteRow => ({
@@ -58,5 +58,24 @@ describe("a note's ayah", () => {
     const r = parse("");
     expect(r.success).toBe(true);
     expect(r.success && r.data.ayah_key).toBeNull();
+  });
+});
+
+describe("ayahsFromTopic", () => {
+  const title = "سورۂ بنی اسرائیل | صفحہ ۲۵۵ | آیات ۱ تا ۳";
+  const n = (d: string) => note(null, `${d}۔ عنوان\nبات۔ 〔معارف القرآن〕`);
+  const keys = (rows: NoteRow[]) => rows.map((r) => r.ayah_key);
+
+  it("ties numbered notes to their ayahs when they cover the title's range", () => {
+    expect(keys(ayahsFromTopic(17, title, [n("۱"), n("۲"), n("۳")]))).toEqual(["17:1", "17:2", "17:3"]);
+  });
+  it("ties nothing when a number is missing, repeated or over", () => {
+    expect(keys(ayahsFromTopic(17, title, [n("۱"), n("۲")]))).toEqual([null, null]);
+    expect(keys(ayahsFromTopic(17, title, [n("۱"), n("۲"), n("۲")]))).toEqual([null, null, null]);
+    expect(keys(ayahsFromTopic(17, title, [n("۱"), n("۲"), n("۳"), n("۴")]))).toEqual([null, null, null, null]);
+  });
+  it("ties nothing without a sūra or a range", () => {
+    expect(keys(ayahsFromTopic(null, title, [n("۱"), n("۲"), n("۳")]))).toEqual([null, null, null]);
+    expect(keys(ayahsFromTopic(17, "درس", [n("۱")]))).toEqual([null]);
   });
 });

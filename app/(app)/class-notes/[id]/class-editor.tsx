@@ -35,9 +35,10 @@ import {
 } from "@/features/class-notes/actions";
 import { NOTE_KINDS, type NoteKind } from "@/features/class-notes/schemas";
 import { SURAHS } from "@/lib/class-notes/surahs";
-import { looksUrdu, tafsirSource } from "@/lib/class-notes/tafsir-source";
+import { isSurahSummary, looksUrdu, parseTafsirNote } from "@/lib/class-notes/tafsir-source";
 import { isTafsir } from "@/lib/class-notes/tafsir";
 import { ShareTopicButton } from "../share-topic-button";
+import { TafsirPassages, URDU_READING } from "../tafsir-passages";
 
 export type NoteItem = {
   id: string;
@@ -71,6 +72,7 @@ const KIND_STYLE: Record<NoteKind, string> = {
   example: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
   reference: "bg-violet-500/10 text-violet-700 dark:text-violet-400",
 };
+const toUrduDigits = (n: number) => String(n).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
 const dmy = (iso: string) => formatDate(iso).replaceAll("-", "/");
 
 type Draft = {
@@ -278,7 +280,13 @@ export function ClassEditor({
           key={page.id}
           classId={data.id}
           topic={page}
-          index={pageIndex + 1}
+          // The summary stands apart from the pages, so it takes no number and
+          // leaves no gap in theirs.
+          index={
+            isSurahSummary(page.title)
+              ? null
+              : data.topics.slice(0, pageIndex + 1).filter((t) => !isSurahSummary(t.title)).length
+          }
           editable={editable}
           date={data.class_date}
           classTitle={data.title}
@@ -334,7 +342,7 @@ function TopicCard({
 }: {
   classId: string;
   topic: Topic;
-  index: number;
+  index: number | null;
   editable: boolean;
   date: string;
   /** NOT a CSS class — the class (lesson) this topic belongs to, to head a shared message. */
@@ -409,7 +417,7 @@ function TopicCard({
               )}
               dir="auto"
             >
-              <span className="mr-2 text-muted-foreground">{index}.</span>
+              {index !== null && <span className="mr-2 text-muted-foreground">{index}.</span>}
               {topic.title}
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">{dmy(date)}</p>
@@ -475,21 +483,37 @@ function TopicCard({
                     </span>
                   )}
                   <div className="min-w-0 flex-1">
-                    {/* Urdu is set in nastaʿlīq at reading size — the hand hangs
-                        its words on a steep diagonal and needs the room. The
-                        text decides, not the course: this notebook also holds
-                        classes taught in English. */}
-                    <p
-                      className={cn(
-                        "whitespace-pre-wrap",
-                        looksUrdu(it.body)
-                          ? "font-nastaliq text-[21px] leading-[2.25] md:text-[24px]"
-                          : "text-sm leading-relaxed",
-                      )}
-                      dir="auto"
-                    >
-                      {it.body}
-                    </p>
+                    {/* A note that marks its sources is set passage by passage,
+                        each with its own in the corner. Any other is shown as
+                        written, in nastaʿlīq at reading size if it is Urdu: the
+                        text decides, not the course, since this notebook also
+                        holds classes taught in English. */}
+                    {(() => {
+                      const note = parseTafsirNote(it.body);
+                      if (!note)
+                        return (
+                          <p
+                            className={cn("whitespace-pre-wrap", looksUrdu(it.body) ? URDU_READING : "text-sm leading-relaxed")}
+                            dir="auto"
+                          >
+                            {it.body}
+                          </p>
+                        );
+                      return (
+                        <>
+                          {note.heading && (
+                            <h2
+                              className="font-nastaliq pb-1 text-[23px] leading-[2.1] font-semibold text-emerald-800 md:text-[27px] dark:text-emerald-300"
+                              dir="rtl"
+                            >
+                              {note.number !== null && `${toUrduDigits(note.number)}۔ `}
+                              {note.heading}
+                            </h2>
+                          )}
+                          <TafsirPassages note={note} />
+                        </>
+                      );
+                    })()}
                     {it.ayah_key && (
                       <p className="mt-1 text-xs text-muted-foreground" dir="ltr">
                         Ayah {it.ayah_key}
@@ -502,22 +526,11 @@ function TopicCard({
                       </p>
                     )}
                   </div>
-                  <div className="order-first flex shrink-0 flex-row items-center gap-1.5 self-end sm:order-none sm:flex-col sm:items-end sm:self-auto">
-                    {/* Whose point this is, in the corner — taken from the
-                        tafsīr the note itself names. A note that names none
-                        carries no label rather than a guessed one. The sources
-                        in full keep their own place at the end of the topic. */}
-                    {it.kind === "point" && tafsirSource(it.body) && (
-                      <span className="font-nastaliq rounded bg-muted px-1.5 py-0.5 text-[13px] leading-tight whitespace-nowrap text-muted-foreground">
-                        {tafsirSource(it.body)}
-                      </span>
-                    )}
-                    {it.source === "assistant" && (
-                      <span title="Written by Sara" className="text-muted-foreground">
-                        <SparklesIcon className="size-3.5" />
-                      </span>
-                    )}
-                  </div>
+                  {it.source === "assistant" && (
+                    <span title="Written by Sara" className="order-first shrink-0 self-end text-muted-foreground sm:order-none sm:self-auto">
+                      <SparklesIcon className="size-3.5" />
+                    </span>
+                  )}
                 </div>
               </li>
             ))}

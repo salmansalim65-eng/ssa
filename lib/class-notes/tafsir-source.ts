@@ -1,17 +1,17 @@
 /**
- * Which tafsīr a note is taking its point from — read off the note, never
- * inferred.
+ * Which tafsīr a note is taking its point from — read off the saved draft,
+ * never inferred.
  *
- * A reading screen wants the source in the corner of each point, not a paragraph
- * of prose to hunt through. But the attribution has to be the note's OWN: these
- * notes name their tafsīr inside the sentence ("معارف القرآن یہ گنجائش بھی بتاتا
- * ہے…"), and that naming is what is shown. A note that names none gets NO label,
- * because the alternative is a guess, and a guess in the corner of a tafsīr note
- * reads as a citation.
+ * A reading screen wants the source in the corner of each passage, not a
+ * paragraph of prose to hunt through. But the attribution has to be the
+ * note's OWN: these notes name their tafsīr inside the sentence ("معارف
+ * القرآن یہ گنجائش بھی بتاتا ہے…"), and that naming is what is shown. A note
+ * that names none gets NO label, because the alternative is a guess, and a
+ * guess in the corner of a tafsīr note reads as a citation.
  *
  * A point that more than one of them carries — or that says so itself ("تینوں
- * تفاسیر کے مطابق") — is shared, and is marked shared once rather than listed
- * three times.
+ * تفاسیر کے مطابق") — is marked shared ONCE, with the tafsīrs it belongs to
+ * named beside it rather than the point being repeated under each.
  */
 export const TAFSIR_NAMES = ["احسن البیان", "معارف القرآن", "تبیان القرآن"] as const;
 export type TafsirName = (typeof TAFSIR_NAMES)[number];
@@ -21,13 +21,21 @@ const ALL_THREE = /تینوں\s+تفاسیر|تینوں\s+تفسیر/;
 
 export const SHARED_LABEL = "مشترک";
 
-export function tafsirSource(body: string): string | null {
+export type Attribution = { shared: boolean; names: readonly TafsirName[] };
+
+/** What this note says about where its point comes from, or null if nothing. */
+export function tafsirSource(body: string): Attribution | null {
   if (!body) return null;
   const named = TAFSIR_NAMES.filter((n) => body.includes(n));
-  if (ALL_THREE.test(body)) return SHARED_LABEL;
+  // "all three" is the note's own word for it, so all three are named.
+  if (ALL_THREE.test(body)) return { shared: true, names: TAFSIR_NAMES };
   if (named.length === 0) return null;
-  if (named.length === 1) return named[0];
-  return SHARED_LABEL;
+  return { shared: named.length > 1, names: named };
+}
+
+/** The corner mark, as one line: a name, or "shared" and the names it covers. */
+export function attributionText(a: Attribution): string {
+  return a.shared ? `${SHARED_LABEL} — ${a.names.join(" · ")}` : a.names[0];
 }
 
 /**
@@ -41,4 +49,9 @@ export function looksUrdu(text: string): boolean {
   const arabic = (text.match(/[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/g) ?? []).length;
   const latin = (text.match(/[A-Za-z]/g) ?? []).length;
   return arabic > latin;
+}
+
+/** A topic that is the sūra's summary rather than a page of it. */
+export function isSurahSummary(title: string): boolean {
+  return /خلاص[ۂہے]?\s*(سورت|سورۂ|سورة)?/.test(title) && /خلاص/.test(title);
 }

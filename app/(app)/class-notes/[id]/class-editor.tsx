@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { Fragment, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -35,7 +35,7 @@ import {
 } from "@/features/class-notes/actions";
 import { NOTE_KINDS, type NoteKind } from "@/features/class-notes/schemas";
 import { SURAHS } from "@/lib/class-notes/surahs";
-import { looksUrdu, tafsirSource } from "@/lib/class-notes/tafsir-source";
+import { attributionText, looksUrdu, tafsirSource } from "@/lib/class-notes/tafsir-source";
 import { isTafsir } from "@/lib/class-notes/tafsir";
 import { ShareTopicButton } from "../share-topic-button";
 
@@ -47,6 +47,12 @@ export type NoteItem = {
   verification_note: string | null;
   /** The ayah this note explains, "17:1". Null when it explains no one ayah. */
   ayah_key: string | null;
+  /**
+   * The corner mark the approved draft gave this passage — «احسن البیان»,
+   * «معارف القرآن», «تبیان القرآن», «مشترک», «مفہومِ آیت». Absent falls back
+   * to the tafsīr the passage names itself, and to no mark when it names none.
+   */
+  source_label?: string | null;
   position: number;
   source: "assistant" | "manual";
   created_at: string;
@@ -455,72 +461,81 @@ function TopicCard({
       {!editing ? (
         topic.items.length ? (
           <ol className="divide-y rounded-lg border border-border/60 bg-card/85">
-            {topic.items.map((it) => (
-              <li key={it.id} className={cn("px-4 py-2.5", it.needs_verification && "bg-warning/10")}>
-                {/* On a phone the corner mark goes ABOVE the point rather than
-                    beside it: 390px shared with a label leaves a nastaʿlīq line
-                    six words wide, which is not reading. */}
-                <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:gap-3">
-                  {/* A tafsīr point is read, not filed: "Point" on every one of
-                      them says nothing and takes the eye first. The other kinds
-                      are rare enough to still be worth naming. */}
+            {topic.items.map((it, n) => {
+              // The draft is read ayah by ayah: each one's passages run
+              // together under its number, and the number is printed once
+              // where the ayah changes rather than on every passage.
+              const openAyah = it.ayah_key && it.ayah_key !== topic.items[n - 1]?.ayah_key;
+              return (
+              <Fragment key={it.id}>
+              {openAyah && (
+                <li className="bg-muted/40 px-4 py-1.5" dir="rtl">
+                  <h2 className="font-nastaliq text-base font-bold text-foreground/80">
+                    آیت {toArabicDigits(Number(it.ayah_key!.split(":")[1]))}
+                  </h2>
+                </li>
+              )}
+              <li className={cn("px-4 py-2.5", it.needs_verification && "bg-warning/10")}>
+                {/* The corner mark sits ABOVE the passage, at its right — the
+                    corner an Urdu reader starts from — rather than in a column
+                    beside it. Beside it, a 390px phone leaves a nastaʿlīq line
+                    six words wide; above it, the passage keeps the full
+                    measure on every screen. */}
+                <div className="mb-1 flex flex-wrap items-center justify-end gap-2">
+                  {/* A tafsīr passage is read, not filed: "Point" on every one
+                      of them says nothing and takes the eye first. The other
+                      kinds are rare enough to still be worth naming. */}
                   {it.kind !== "point" && (
-                    <span
-                      className={cn(
-                        "mt-0.5 shrink-0 self-start rounded px-1.5 py-0.5 text-[11px] font-medium",
-                        KIND_STYLE[it.kind],
-                      )}
-                    >
+                    <span className={cn("rounded px-1.5 py-0.5 text-[11px] font-medium", KIND_STYLE[it.kind])}>
                       {KIND_LABEL[it.kind]}
                     </span>
                   )}
-                  <div className="min-w-0 flex-1">
-                    {/* Urdu is set in nastaʿlīq at reading size — the hand hangs
-                        its words on a steep diagonal and needs the room. The
-                        text decides, not the course: this notebook also holds
-                        classes taught in English. */}
-                    <p
-                      className={cn(
-                        "whitespace-pre-wrap",
-                        looksUrdu(it.body)
-                          ? "font-nastaliq text-[21px] leading-[2.25] md:text-[24px]"
-                          : "text-sm leading-relaxed",
-                      )}
-                      dir="auto"
-                    >
-                      {it.body}
-                    </p>
-                    {it.ayah_key && (
-                      <p className="mt-1 text-xs text-muted-foreground" dir="ltr">
-                        Ayah {it.ayah_key}
-                      </p>
-                    )}
-                    {it.needs_verification && (
-                      <p className="mt-1 flex items-start gap-1 text-xs text-amber-700 dark:text-amber-400" dir="auto">
-                        <AlertTriangleIcon className="mt-px size-3.5 shrink-0" />
-                        <span>Needs verifying{it.verification_note ? `: ${it.verification_note}` : ""}</span>
-                      </p>
-                    )}
-                  </div>
-                  <div className="order-first flex shrink-0 flex-row items-center gap-1.5 self-end sm:order-none sm:flex-col sm:items-end sm:self-auto">
-                    {/* Whose point this is, in the corner — taken from the
-                        tafsīr the note itself names. A note that names none
-                        carries no label rather than a guessed one. The sources
-                        in full keep their own place at the end of the topic. */}
-                    {it.kind === "point" && tafsirSource(it.body) && (
-                      <span className="font-nastaliq rounded bg-muted px-1.5 py-0.5 text-[13px] leading-tight whitespace-nowrap text-muted-foreground">
-                        {tafsirSource(it.body)}
-                      </span>
-                    )}
-                    {it.source === "assistant" && (
-                      <span title="Written by Sara" className="text-muted-foreground">
-                        <SparklesIcon className="size-3.5" />
-                      </span>
-                    )}
-                  </div>
+                  {/* Whose passage this is — in full, from the tafsīr the saved
+                      note itself names. A passage that names none carries no
+                      mark rather than a guessed one, and one that several
+                      carry is written once with those named beside it. */}
+                  {it.kind === "point" &&
+                    (() => {
+                      const a = tafsirSource(it.body);
+                      const mark = it.source_label?.trim() || (a ? attributionText(a) : null);
+                      return mark ? (
+                        <span className="font-nastaliq rounded bg-muted px-2 py-0.5 text-[13px] leading-tight text-muted-foreground">
+                          {mark}
+                        </span>
+                      ) : null;
+                    })()}
+                  {it.source === "assistant" && (
+                    <span title="Written by Sara" className="text-muted-foreground">
+                      <SparklesIcon className="size-3.5" />
+                    </span>
+                  )}
                 </div>
+
+                {/* Urdu is set in nastaʿlīq at reading size — the hand hangs
+                    its words on a steep diagonal and needs the room. The text
+                    decides, not the course: this notebook also holds classes
+                    taught in English. */}
+                <p
+                  className={cn(
+                    "whitespace-pre-wrap",
+                    looksUrdu(it.body)
+                      ? "font-nastaliq text-[21px] leading-[2.25] md:text-[24px]"
+                      : "text-sm leading-relaxed",
+                  )}
+                  dir="auto"
+                >
+                  {it.body}
+                </p>
+                {it.needs_verification && (
+                  <p className="mt-1 flex items-start gap-1 text-xs text-amber-700 dark:text-amber-400" dir="auto">
+                    <AlertTriangleIcon className="mt-px size-3.5 shrink-0" />
+                    <span>Needs verifying{it.verification_note ? `: ${it.verification_note}` : ""}</span>
+                  </p>
+                )}
               </li>
-            ))}
+              </Fragment>
+              );
+            })}
           </ol>
         ) : (
           <p className="py-3 text-sm text-muted-foreground">No notes yet.</p>
@@ -634,4 +649,9 @@ function TopicCard({
       )}
     </section>
   );
+}
+
+const AR_DIGITS = ["۰", "۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹"];
+function toArabicDigits(n: number) {
+  return String(n).replace(/\d/g, (d) => AR_DIGITS[Number(d)]);
 }

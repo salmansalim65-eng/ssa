@@ -1,29 +1,36 @@
 import { describe, expect, it } from "vitest";
 
-import { looksUrdu, tafsirSource } from "@/lib/class-notes/tafsir-source";
+import {
+  attributionText,
+  isSurahSummary,
+  looksUrdu,
+  tafsirSource,
+} from "@/lib/class-notes/tafsir-source";
+
+const mark = (body: string) => {
+  const a = tafsirSource(body);
+  return a ? attributionText(a) : null;
+};
 
 describe("tafsirSource", () => {
-  it("takes the one tafsīr the note names", () => {
-    expect(tafsirSource("۲۔ ہدایت اور توحید: … معارف القرآن اللہ کو واحد کارساز ماننے کو …")).toBe(
-      "معارف القرآن",
+  it("takes the one tafsīr the note names, in full", () => {
+    expect(mark("۲۔ ہدایت اور توحید: … معارف القرآن اللہ کو واحد کارساز ماننے کو …")).toBe("معارف القرآن");
+    expect(mark("۳۔ نوحؑ کی مثال: … احسن البیان اس یاد دہانی کو …")).toBe("احسن البیان");
+    expect(mark("تبیان القرآن میں براق کی روایت سے استدلال ہے۔")).toBe("تبیان القرآن");
+  });
+
+  it("writes a shared point once, with the tafsīrs it belongs to beside it", () => {
+    expect(mark("تینوں تفاسیر کے مطابق یہ جسمانی سفر تھا۔")).toBe(
+      "مشترک — احسن البیان · معارف القرآن · تبیان القرآن",
     );
-    expect(tafsirSource("۳۔ نوحؑ کی مثال: … احسن البیان اس یاد دہانی کو …")).toBe("احسن البیان");
-    expect(tafsirSource("تبیان القرآن میں براق کی روایت سے استدلال ہے۔")).toBe("تبیان القرآن");
-  });
-
-  it("marks a point shared when the note says all three carry it", () => {
-    expect(tafsirSource("تینوں تفاسیر کے مطابق یہ جسمانی سفر تھا۔")).toBe("مشترک");
-  });
-
-  it("marks a point shared when it names more than one", () => {
     expect(
-      tafsirSource("احسن البیان رومی ٹیٹس کا قول نقل کرتا ہے، معارف القرآن بابلی تباہی پر گفتگو کرتا ہے۔"),
-    ).toBe("مشترک");
+      mark("احسن البیان رومی ٹیٹس کا قول نقل کرتا ہے، معارف القرآن بابلی تباہی پر گفتگو کرتا ہے۔"),
+    ).toBe("مشترک — احسن البیان · معارف القرآن");
   });
 
-  it("labels nothing when the note names no tafsīr, rather than guessing one", () => {
-    expect(tafsirSource("۵۔ پہلی گرفت: قرآن نے حملہ آور کا نام نہیں بتایا۔")).toBeNull();
-    expect(tafsirSource("")).toBeNull();
+  it("marks nothing when the note names no tafsīr, rather than guessing one", () => {
+    expect(mark("۵۔ پہلی گرفت: قرآن نے حملہ آور کا نام نہیں بتایا۔")).toBeNull();
+    expect(mark("")).toBeNull();
   });
 });
 
@@ -31,7 +38,14 @@ describe("looksUrdu", () => {
   it("knows Urdu from English", () => {
     expect(looksUrdu("قرآن سب سے سیدھی راہ دکھاتا ہے")).toBe(true);
     expect(looksUrdu("The ledger is balanced")).toBe(false);
-    // a stray Latin word inside an Urdu note is still an Urdu note
     expect(looksUrdu("تفسیری نوٹ ایک ہی آیت 17:9 سے جڑے گا")).toBe(true);
+  });
+});
+
+describe("isSurahSummary", () => {
+  it("knows the sūra's summary from a page of it", () => {
+    expect(isSurahSummary("خلاصۂ سورت")).toBe(true);
+    expect(isSurahSummary("سورۂ بنی اسرائیل — خلاصہ")).toBe(true);
+    expect(isSurahSummary("سورۂ بنی اسرائیل | صفحہ ۲۵۵ | آیات ۱ تا ۹")).toBe(false);
   });
 });

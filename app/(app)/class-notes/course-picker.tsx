@@ -19,17 +19,19 @@ import { cn } from "@/lib/utils";
  * (the address changed), a press landed outside it, or Escape. Each is a
  * separate reason, and a panel that will not go away is worse than one that
  * closes too eagerly.
+ *
+ * It builds its own links rather than taking a function for them: a function
+ * cannot cross from a server component into a client one, and the page would
+ * not render at all.
  */
 export function CoursePicker({
   courses,
   courseId,
   label,
-  href,
 }: {
   courses: { id: string; name: string }[];
   courseId: string;
   label: string;
-  href: (next: { course: string }) => string;
 }) {
   const box = useRef<HTMLDetailsElement | null>(null);
   const path = usePathname();
@@ -65,7 +67,7 @@ export function CoursePicker({
         {courses.map((c) => (
           <Link
             key={c.id}
-            href={href({ course: c.id })}
+            href={`/class-notes?course=${c.id}`}
             // the same course is not a new address, so nothing above would fire
             onClick={() => {
               if (box.current) box.current.open = false;

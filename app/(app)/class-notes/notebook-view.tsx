@@ -77,14 +77,20 @@ export function NotebookView({
 
   return (
     <div className="-mt-2 space-y-0">
-      {/* Notebook (course) and its class tabs */}
-      <div className="flex items-end gap-2">
+      {/* Notebook (course) and its class tabs. On a phone the shortcuts stay
+          on the first row and the tabs take a row of their own: three of them
+          and two buttons do not fit across 390px, and the tabs are what the
+          row is for. */}
+      <div className="flex flex-wrap items-end gap-2">
         <CoursePicker
           courses={courses}
           courseId={courseId}
           label={course?.name ?? "No course"}
         />
-        <nav className="flex min-w-0 flex-1 items-end gap-1 overflow-x-auto pt-1" aria-label="Classes">
+        <nav
+          className="order-last flex w-full min-w-0 items-end gap-1 overflow-x-auto pt-1 md:order-none md:w-auto md:flex-1"
+          aria-label="Classes"
+        >
           {pages.map((p, i) => {
             const active = p.id === selectedId;
             return (
@@ -117,7 +123,7 @@ export function NotebookView({
             // A class that says which sūra it reads opens at ITS first page;
             // the whole muṣḥaf is still a press away, from there.
             href={mushafPages.length ? `/class-notes/mushaf/taj/${mushafPages[0]}` : "/class-notes/mushaf/taj"}
-            className="mb-1 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border bg-card px-3 text-xs hover:bg-accent"
+            className="mb-1 ms-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border bg-card px-3 text-xs hover:bg-accent md:ms-0"
           >
             <BookOpenIcon className="size-3.5" /> <span className="font-nastaliq">مصحف</span>
           </Link>
@@ -130,26 +136,6 @@ export function NotebookView({
         </Link>
       </div>
 
-      {/* This class's own pages of the muṣḥaf, in reading order. Not a second
-          muṣḥaf and not a new section — the shared list is where it was; this
-          is the short way from the class to the pages it is taught off. */}
-      {mushafPages.length > 0 && (
-        <div
-          className="flex flex-wrap items-center gap-1.5 border-t-0 px-1 pt-2 pb-1"
-          dir="rtl"
-        >
-          <span className="font-nastaliq text-xs text-muted-foreground">اسی سورت کے صفحات:</span>
-          {mushafPages.map((n) => (
-            <Link
-              key={n}
-              href={`/class-notes/mushaf/taj/${n}`}
-              className="font-nastaliq rounded-md border bg-card px-2 py-0.5 text-xs hover:bg-accent"
-            >
-              {arabicDigits(n)}
-            </Link>
-          ))}
-        </div>
-      )}
 
       <NotebookPanes
         borderColour={colour}
@@ -182,6 +168,42 @@ export function NotebookView({
               )}
             </form>
           </div>
+          {/* The pages of the muṣḥaf this class is read off, down the Pages
+              sidebar where its topics are — the two things you turn to while
+              reading, in one place and in reading order. The top of the page
+              stays what it was: the sūra tabs, and the muṣḥaf shortcut.
+
+              Only while not searching: a search is asking about notes, and
+              the pages are not an answer to it. A class with no pages linked
+              gets neither this list nor the headings, so its sidebar is
+              exactly what it was before. */}
+          {mushafPages.length > 0 && !hits && (
+            <div dir="rtl">
+              <h2 className="font-nastaliq px-5 pb-1 text-xs font-semibold tracking-wide text-muted-foreground">
+                مصحف کے صفحات
+              </h2>
+              {/* Beside the notes the list keeps to a third of the screen and
+                  scrolls; stacked above them on a phone it is shown whole,
+                  because a small box that scrolls inside a page that scrolls
+                  is a trap. */}
+              <ul className="overflow-y-auto pb-2 md:max-h-[32vh]">
+                {mushafPages.map((n) => (
+                  <li key={n}>
+                    <Link
+                      href={`/class-notes/mushaf/taj/${n}`}
+                      className="font-nastaliq mx-2 flex items-center gap-2 rounded-md px-3 py-1.5 text-sm hover:bg-background/60"
+                    >
+                      <BookOpenIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                      <span className="min-w-0 flex-1 truncate">صفحہ {arabicDigits(n)}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              <h2 className="font-nastaliq border-t px-5 pt-2 pb-1 text-xs font-semibold tracking-wide text-muted-foreground">
+                درسی نوٹس
+              </h2>
+            </div>
+          )}
           <ul className="max-h-[70vh] overflow-y-auto pb-2">
             {hits
               ? hits.map((h) => (

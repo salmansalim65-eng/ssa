@@ -192,16 +192,22 @@ export async function loadTajPage(pageNumber: number) {
 }
 
 /** Which pages of the imported printing are already in. */
-export async function importedTajPages(): Promise<number[]> {
+export async function importedTajPages(): Promise<{ page: number; fromPdf: boolean }[]> {
   await requirePermission("class_notes", "view");
   const supabase = await createClient();
   const company = await companyId();
   const { data } = await supabase
     .schema("core")
     .from("class_mushaf_pages")
-    .select("page_number")
+    .select("page_number, source")
     .eq("company_id", company)
     .eq("edition", TAJ_EDITION)
     .order("page_number");
-  return (data ?? []).map((r) => Number(r.page_number));
+  // The first pages here came from a phone capture of this printing, before
+  // the PDF could be rendered. They still work; they are just the worse
+  // picture, and they are marked so they can be replaced rather than hunted.
+  return (data ?? []).map((r) => ({
+    page: Number(r.page_number),
+    fromPdf: String(r.source ?? "").startsWith("Taj Company 16-line PDF"),
+  }));
 }

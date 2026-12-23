@@ -19,17 +19,19 @@ import { cn } from "@/lib/utils";
  * (the address changed), a press landed outside it, or Escape. Each is a
  * separate reason, and a panel that will not go away is worse than one that
  * closes too eagerly.
+ *
+ * The address is built here rather than handed in: the notebook is rendered on
+ * the server, and a function cannot cross from there into a client component —
+ * passing one fails the whole page.
  */
 export function CoursePicker({
   courses,
   courseId,
   label,
-  href,
 }: {
   courses: { id: string; name: string }[];
   courseId: string;
   label: string;
-  href: (next: { course: string }) => string;
 }) {
   const box = useRef<HTMLDetailsElement | null>(null);
   const path = usePathname();
@@ -65,7 +67,7 @@ export function CoursePicker({
         {courses.map((c) => (
           <Link
             key={c.id}
-            href={href({ course: c.id })}
+            href={`/class-notes?course=${encodeURIComponent(c.id)}`}
             // the same course is not a new address, so nothing above would fire
             onClick={() => {
               if (box.current) box.current.open = false;

@@ -79,7 +79,6 @@ export function NotebookView({
           courses={courses}
           courseId={courseId}
           label={course?.name ?? "No course"}
-          href={(next) => href(next)}
         />
         <nav className="flex min-w-0 flex-1 items-end gap-1 overflow-x-auto pt-1" aria-label="Classes">
           {pages.map((p, i) => {

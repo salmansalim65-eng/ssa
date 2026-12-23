@@ -2,6 +2,7 @@ import Link from "next/link";
 import { BookOpenIcon, PlugIcon, SearchIcon, XIcon } from "lucide-react";
 
 import { formatDate } from "@/lib/format";
+import { isTafsir } from "@/lib/class-notes/tafsir";
 import { cn } from "@/lib/utils";
 import { AddTopicForm, ClassEditor, type ClassData } from "./[id]/class-editor";
 import { NewClassDialog } from "./new-class-dialog";
@@ -9,6 +10,7 @@ import { NotebookPanes } from "./notebook-panes";
 import { CoursePicker } from "./course-picker";
 
 const dmy = (iso: string) => formatDate(iso).replaceAll("-", "/");
+
 
 // OneNote-like section colours, by the class's place among the course's tabs.
 export const TAB_COLOURS = ["#2e9e44", "#d6338c", "#e8620c", "#b5179e", "#d9480f", "#7b2cbf", "#8f8a12", "#8c5a3c", "#1f3a93", "#9c27b0"];
@@ -104,15 +106,17 @@ export function NotebookView({
             <NewClassDialog courses={courses.map((c) => c.name)} defaultCourse={course?.name} compact />
           )}
         </nav>
-        {/* The muṣḥaf is what a tafsīr class is taught off, so it belongs on
-            the notebook's own bar rather than down a URL somebody has to
-            remember. */}
-        <Link
-          href="/class-notes/mushaf/taj"
-          className="mb-1 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border bg-card px-3 text-xs hover:bg-accent"
-        >
-          <BookOpenIcon className="size-3.5" /> <span className="font-nastaliq">مصحف</span>
-        </Link>
+        {/* The muṣḥaf belongs beside the notes of the course that is taught
+            off it, and nowhere else: on a fiqh or a language notebook it is
+            clutter asking to be pressed by mistake. */}
+        {isTafsir(course?.name) && (
+          <Link
+            href="/class-notes/mushaf/taj"
+            className="mb-1 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border bg-card px-3 text-xs hover:bg-accent"
+          >
+            <BookOpenIcon className="size-3.5" /> <span className="font-nastaliq">مصحف</span>
+          </Link>
+        )}
         <Link
           href="/class-notes/connection"
           className="mb-1 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border bg-card px-3 text-xs hover:bg-accent"

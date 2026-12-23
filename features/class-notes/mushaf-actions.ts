@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { requirePermission } from "@/lib/auth/permissions";
 import { createClient } from "@/lib/supabase/server";
 import type { AyahSection } from "@/lib/class-notes/mushaf-page-189";
-import { groupNotesByAyah, type NoteRow } from "@/lib/class-notes/ayah-notes";
+import { ayahsFromTopic, groupNotesByAyah, type NoteRow } from "@/lib/class-notes/ayah-notes";
 import { TAJ_EDITION } from "@/lib/class-notes/taj-edition";
 
 const BUCKET = "mushaf";
@@ -167,14 +167,38 @@ export async function loadTajPage(pageNumber: number) {
   // What the class has written about the ayahs ON THIS PAGE, asked for by
   // ayah and not by page. RLS already keeps this to the company's own classes,
   // through the topic and the class above it.
-  const { data: written } = await supabase
-    .schema("core")
-    .from("class_note_items")
-    .select("ayah_key, kind, body, needs_verification, position, topic:class_topics(title)")
-    .in("ayah_key", keys.length > 0 ? keys : ["-"])
-    .order("position");
+  //
+  // Two ways a note names its ayah: the key saved on it, and — for a topic
+  // titled with its range and numbered by ayah — its own number.
+  const [{ data: written }, { data: ranged }] = await Promise.all([
+    supabase
+      .schema("core")
+      .from("class_note_items")
+      .select("ayah_key, kind, body, needs_verification, position, topic:class_topics(title)")
+      .in("ayah_key", keys.length > 0 ? keys : ["-"])
+      .order("position"),
+    supabase
+      .schema("core")
+      .from("class_topics")
+      .select(
+        "title, class:class_sessions!inner(surah), items:class_note_items(ayah_key, kind, body, needs_verification, position)",
+      )
+      .in("class.surah", surahs.length > 0 ? surahs : [0])
+      .ilike("title", "%آیات%"),
+  ]);
+  const numbered = (
+    (ranged ?? []) as unknown as {
+      title: string;
+      class: { surah: number | null };
+      items: (NoteRow & { position: number })[];
+    }[]
+  ).flatMap((t) => {
+    const items = [...t.items].sort((a, b) => a.position - b.position).map((i) => ({ ...i, topic: { title: t.title } }));
+    // Those with a saved key are in `written` already.
+    return ayahsFromTopic(t.class.surah, t.title, items).filter((_, i) => !items[i].ayah_key);
+  });
 
-  const notes = groupNotesByAyah((written ?? []) as unknown as NoteRow[], keys);
+  const notes = groupNotesByAyah([...((written ?? []) as unknown as NoteRow[]), ...numbered], keys);
 
   const sections: AyahSection[] = pairs.map(([surah, ayah]) => {
     const key = `${surah}:${ayah}`;

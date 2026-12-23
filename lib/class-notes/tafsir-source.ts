@@ -1,33 +1,75 @@
 /**
- * Which tafsīr a note is taking its point from — read off the note, never
+ * Which tafsīr each passage of a note is taken from — read off the note, never
  * inferred.
  *
- * A reading screen wants the source in the corner of each point, not a paragraph
- * of prose to hunt through. But the attribution has to be the note's OWN: these
- * notes name their tafsīr inside the sentence ("معارف القرآن یہ گنجائش بھی بتاتا
- * ہے…"), and that naming is what is shown. A note that names none gets NO label,
- * because the alternative is a guess, and a guess in the corner of a tafsīr note
- * reads as a citation.
+ * The approved draft closes every passage with its source in its own brackets:
  *
- * A point that more than one of them carries — or that says so itself ("تینوں
- * تفاسیر کے مطابق") — is shared, and is marked shared once rather than listed
- * three times.
+ *     ۲۔ ہدایت اور توحید
+ *     موسیٰؑ کو کتاب … نہ بنائیں۔ 〔مفہومِ آیت〕
+ *     اللہ کو واحد کارساز ماننا … 〔معارف القرآن〕
+ *
+ * That mark, and only that mark, is what goes in the corner. A tafsīr merely
+ * mentioned inside a sentence is not a citation of it, so a passage without a
+ * mark shows no source at all: a guess in that corner would read as one.
  */
 export const TAFSIR_NAMES = ["احسن البیان", "معارف القرآن", "تبیان القرآن"] as const;
-export type TafsirName = (typeof TAFSIR_NAMES)[number];
-
-/** The note says itself that it is drawing on all of them. */
-const ALL_THREE = /تینوں\s+تفاسیر|تینوں\s+تفسیر/;
 
 export const SHARED_LABEL = "مشترک";
 
-export function tafsirSource(body: string): string | null {
-  if (!body) return null;
-  const named = TAFSIR_NAMES.filter((n) => body.includes(n));
-  if (ALL_THREE.test(body)) return SHARED_LABEL;
-  if (named.length === 0) return null;
-  if (named.length === 1) return named[0];
-  return SHARED_LABEL;
+const MARK = /\s*〔([^〔〕]+)〕\s*$/;
+const HEADING = /^([۰-۹٠-٩0-9]{1,3})۔\s*(.+)$/;
+/** The passage says itself that all three hold it. */
+const ALL_THREE = /تینوں\s+(?:تفاسیر|تفسیر)/;
+
+export type TafsirPassage = {
+  text: string;
+  /** What the draft's own mark says; null when it carries none. */
+  label: string | null;
+  /** For a shared passage, whose it is — empty when the note does not say. */
+  names: string[];
+};
+
+export type TafsirNote = {
+  /** The number the note opens with ("۲۔ …"), when it opens with one. */
+  number: number | null;
+  heading: string | null;
+  passages: TafsirPassage[];
+};
+
+export function readNumber(s: string): number {
+  return Number(
+    s.replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))),
+  );
+}
+
+function passage(line: string): TafsirPassage {
+  const mark = line.match(MARK);
+  if (!mark) return { text: line, label: null, names: [] };
+  const text = line.slice(0, mark.index).trimEnd();
+  const label = mark[1].trim();
+  const listed = TAFSIR_NAMES.filter((n) => label.includes(n));
+  if (label.startsWith(SHARED_LABEL)) {
+    return { text, label: SHARED_LABEL, names: listed.length ? listed : ALL_THREE.test(text) ? [...TAFSIR_NAMES] : [] };
+  }
+  if (listed.length > 1) return { text, label: SHARED_LABEL, names: listed };
+  return { text, label, names: [] };
+}
+
+/** A note as its heading and its passages; null when it marks no sources. */
+export function parseTafsirNote(body: string): TafsirNote | null {
+  const lines = body.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (!lines.some((l) => MARK.test(l))) return null;
+  const head = MARK.test(lines[0]) ? null : lines[0].match(HEADING);
+  return {
+    number: head ? readNumber(head[1]) : null,
+    heading: head ? head[2] : null,
+    passages: (head ? lines.slice(1) : lines).map(passage),
+  };
+}
+
+/** The topic that sums up the whole sūra, as against one of its pages. */
+export function isSurahSummary(title: string): boolean {
+  return /^خلاص[ہۂةه]ٔ?\s*سور/.test(title.trim());
 }
 
 /**

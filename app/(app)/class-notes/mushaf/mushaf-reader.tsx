@@ -100,22 +100,52 @@ export function MushafReader({
             >
               <h3 className="font-nastaliq text-lg font-bold text-foreground sm:text-xl">
                 <span className="ms-2 text-muted-foreground">{toArabicDigits(s.ayah)}</span>
-                {s.title ?? "تفسیر ابھی درج نہیں"}
+                {s.title ?? `آیت ${toArabicDigits(s.ayah)}`}
               </h3>
+
               {/* The translation is somebody else's words and the tafsīr is
-                  the class's own, so they are not set alike: the translation
-                  is quieter, against a rule, and the tafsīr is the body type
-                  of the column. A page brought in from a printing has the
-                  translation and nothing else until it is taught. */}
-              {s.body ? (
-                <p className="font-nastaliq mt-1 text-base leading-loose font-semibold text-foreground/90 sm:text-lg">
-                  {s.body}
-                </p>
-              ) : s.translation ? (
-                <p className="font-nastaliq mt-1 border-e-2 border-emerald-300/70 pe-2.5 text-base leading-loose text-muted-foreground sm:text-lg dark:border-emerald-800">
-                  {s.translation}
-                </p>
+                  the class's own, so they are not set alike and neither is
+                  ever labelled as the other: the translation is quieter,
+                  against a rule, and under its own name. */}
+              {s.translation ? (
+                <div className="mt-1.5 border-e-2 border-emerald-300/70 pe-2.5 dark:border-emerald-800">
+                  <span className="font-nastaliq block text-xs text-muted-foreground">ترجمہ</span>
+                  <p className="font-nastaliq text-base leading-loose text-muted-foreground sm:text-lg">
+                    {s.translation}
+                  </p>
+                </div>
               ) : null}
+
+              {/* The tafsīr: what the class wrote about THIS ayah, and
+                  nothing else. An ayah nobody has taught yet says so — no
+                  translation stands in for it and nothing is written in. */}
+              <div className="mt-2.5">
+                <span className="font-nastaliq block text-xs text-muted-foreground">تفسیر</span>
+                {s.body ? (
+                  <p className="font-nastaliq text-base leading-loose font-semibold text-foreground/90 sm:text-lg">
+                    {s.body}
+                  </p>
+                ) : s.notes && s.notes.length > 0 ? (
+                  <ul className="space-y-1.5">
+                    {s.notes.map((n, i) => (
+                      <li key={i}>
+                        <p className="font-nastaliq text-base leading-loose font-semibold text-foreground/90 sm:text-lg">
+                          {n.body}
+                        </p>
+                        {(n.from || n.needsVerification) && (
+                          <span className="font-nastaliq text-xs text-muted-foreground">
+                            {n.from}
+                            {n.needsVerification ? `${n.from ? " — " : ""}تصدیق باقی ہے` : ""}
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="font-nastaliq text-sm text-muted-foreground">تفسیر ابھی درج نہیں</p>
+                )}
+              </div>
+
               {s.source || s.spans ? (
                 <p className="font-nastaliq mt-1.5 text-xs text-muted-foreground">
                   {s.source}

@@ -30,9 +30,12 @@ import {
   renameTopic,
   saveTopicNotes,
   setClassStatus,
+  setClassSurah,
   updateClassHeader,
 } from "@/features/class-notes/actions";
 import { NOTE_KINDS, type NoteKind } from "@/features/class-notes/schemas";
+import { SURAHS } from "@/lib/class-notes/surahs";
+import { isTafsir } from "@/lib/class-notes/tafsir";
 import { ShareTopicButton } from "../share-topic-button";
 
 export type NoteItem = {
@@ -41,6 +44,8 @@ export type NoteItem = {
   body: string;
   needs_verification: boolean;
   verification_note: string | null;
+  /** The ayah this note explains, "17:1". Null when it explains no one ayah. */
+  ayah_key: string | null;
   position: number;
   source: "assistant" | "manual";
   created_at: string;
@@ -53,6 +58,9 @@ export type ClassData = {
   status: "draft" | "final";
   updated_at: string;
   course: string;
+  /** The sūra this class reads, when it reads one. Its pages open from the
+   *  class's own tab rather than from the whole muṣḥaf. */
+  surah: number | null;
   topics: Topic[];
 };
 
@@ -70,6 +78,7 @@ type Draft = {
   body: string;
   needs_verification: boolean;
   verification_note: string;
+  ayah_key: string;
 };
 
 export function ClassEditor({
@@ -173,6 +182,28 @@ export function ClassEditor({
                   </Badge>
                 )}
               </div>
+              {/* A tafsīr class says which sūra it reads, and its own pages of
+                  the muṣḥaf then open from its tab. Nothing else depends on
+                  it: a class that says nothing behaves exactly as before. */}
+              {isTafsir(data.course) && (
+                <label className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <span className="font-nastaliq">سورت</span>
+                  <select
+                    value={data.surah ?? ""}
+                    disabled={!editable || pending}
+                    onChange={(e) => run(() => setClassSurah(data.id, e.target.value ? Number(e.target.value) : null))}
+                    className="font-nastaliq h-7 max-w-52 rounded-md border border-input bg-card px-1.5 text-xs disabled:opacity-70"
+                    dir="rtl"
+                  >
+                    <option value="">— منتخب نہیں —</option>
+                    {SURAHS.map((su) => (
+                      <option key={su.number} value={su.number}>
+                        {su.number}. {su.arabic}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
             <div className="flex flex-wrap gap-2">
               {saraUrl ? (
@@ -323,6 +354,7 @@ function TopicCard({
         body: i.body,
         needs_verification: i.needs_verification,
         verification_note: i.verification_note ?? "",
+        ayah_key: i.ayah_key ?? "",
       })),
     );
     setEditing(true);
@@ -346,7 +378,11 @@ function TopicCard({
         topic.id,
         items
           .filter((i) => i.body.trim())
-          .map((i) => ({ ...i, verification_note: i.verification_note.trim() || null })),
+          .map((i) => ({
+            ...i,
+            verification_note: i.verification_note.trim() || null,
+            ayah_key: i.ayah_key.trim(),
+          })),
       );
       if (r.error !== undefined) return void toast.error(r.error);
       setEditing(false);
@@ -417,6 +453,11 @@ function TopicCard({
                     <p className="text-sm leading-relaxed whitespace-pre-wrap" dir="auto">
                       {it.body}
                     </p>
+                    {it.ayah_key && (
+                      <p className="mt-1 text-xs text-muted-foreground" dir="ltr">
+                        Ayah {it.ayah_key}
+                      </p>
+                    )}
                     {it.needs_verification && (
                       <p className="mt-1 flex items-start gap-1 text-xs text-amber-700 dark:text-amber-400" dir="auto">
                         <AlertTriangleIcon className="mt-px size-3.5 shrink-0" />
@@ -453,6 +494,21 @@ function TopicCard({
                     </option>
                   ))}
                 </select>
+                {/* Which ayah this note explains. The note then shows beside
+                    that ayah on the muṣḥaf page, in any printing — and never
+                    beside an ayah of the sūra that shares the page. */}
+                <label className="flex items-center gap-1.5 text-sm">
+                  <span className="text-muted-foreground">Ayah</span>
+                  <input
+                    value={it.ayah_key}
+                    onChange={(e) => set(n, { ayah_key: e.target.value })}
+                    placeholder="17:1"
+                    inputMode="text"
+                    dir="ltr"
+                    aria-label="Ayah this note explains, as surah:ayah"
+                    className="h-8 w-20 rounded-md border border-input bg-card px-2 text-sm"
+                  />
+                </label>
                 <label className="flex items-center gap-1.5 text-sm">
                   <input
                     type="checkbox"
@@ -509,7 +565,10 @@ function TopicCard({
               variant="outline"
               size="sm"
               onClick={() =>
-                setItems([...items, { kind: "point", body: "", needs_verification: false, verification_note: "" }])
+                setItems([
+                  ...items,
+                  { kind: "point", body: "", needs_verification: false, verification_note: "", ayah_key: "" },
+                ])
               }
             >
               <PlusIcon /> Add note

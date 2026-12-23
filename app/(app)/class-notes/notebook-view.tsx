@@ -10,6 +10,7 @@ import { NotebookPanes } from "./notebook-panes";
 import { CoursePicker } from "./course-picker";
 
 const dmy = (iso: string) => formatDate(iso).replaceAll("-", "/");
+const arabicDigits = (n: number) => String(n).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
 
 
 // OneNote-like section colours, by the class's place among the course's tabs.
@@ -43,6 +44,7 @@ export function NotebookView({
   canEdit,
   canDelete,
   saraUrl,
+  mushafPages,
 }: {
   courses: { id: string; name: string }[];
   courseId: string;
@@ -57,6 +59,8 @@ export function NotebookView({
   canEdit: boolean;
   canDelete: boolean;
   saraUrl: string | null;
+  /** The imported muṣḥaf pages of the sūra this class reads, in order. */
+  mushafPages: number[];
 }) {
   const course = courses.find((c) => c.id === courseId);
   const tabIndex = Math.max(0, pages.findIndex((p) => p.id === selectedId));
@@ -110,7 +114,9 @@ export function NotebookView({
             clutter asking to be pressed by mistake. */}
         {isTafsir(course?.name) && (
           <Link
-            href="/class-notes/mushaf/taj"
+            // A class that says which sūra it reads opens at ITS first page;
+            // the whole muṣḥaf is still a press away, from there.
+            href={mushafPages.length ? `/class-notes/mushaf/taj/${mushafPages[0]}` : "/class-notes/mushaf/taj"}
             className="mb-1 inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border bg-card px-3 text-xs hover:bg-accent"
           >
             <BookOpenIcon className="size-3.5" /> <span className="font-nastaliq">مصحف</span>
@@ -123,6 +129,27 @@ export function NotebookView({
           <PlugIcon className="size-3.5" /> Sara connection
         </Link>
       </div>
+
+      {/* This class's own pages of the muṣḥaf, in reading order. Not a second
+          muṣḥaf and not a new section — the shared list is where it was; this
+          is the short way from the class to the pages it is taught off. */}
+      {mushafPages.length > 0 && (
+        <div
+          className="flex flex-wrap items-center gap-1.5 border-t-0 px-1 pt-2 pb-1"
+          dir="rtl"
+        >
+          <span className="font-nastaliq text-xs text-muted-foreground">اسی سورت کے صفحات:</span>
+          {mushafPages.map((n) => (
+            <Link
+              key={n}
+              href={`/class-notes/mushaf/taj/${n}`}
+              className="font-nastaliq rounded-md border bg-card px-2 py-0.5 text-xs hover:bg-accent"
+            >
+              {arabicDigits(n)}
+            </Link>
+          ))}
+        </div>
+      )}
 
       <NotebookPanes
         borderColour={colour}

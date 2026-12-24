@@ -499,7 +499,7 @@ function TopicCard({
                       const a = tafsirSource(it.body);
                       const mark = it.source_label?.trim() || (a ? attributionText(a) : null);
                       return mark ? (
-                        <span className="font-nastaliq rounded bg-muted px-2 py-0.5 text-[13px] leading-tight text-muted-foreground">
+                        <span className="font-nastaliq rounded bg-muted px-2 py-0.5 text-[15px] leading-[1.9] font-semibold text-foreground/75">
                           {mark}
                         </span>
                       ) : null;

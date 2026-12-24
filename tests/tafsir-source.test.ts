@@ -21,11 +21,11 @@ describe("tafsirSource", () => {
 
   it("writes a shared point once, with the tafsīrs it belongs to beside it", () => {
     expect(mark("تینوں تفاسیر کے مطابق یہ جسمانی سفر تھا۔")).toBe(
-      "مشترک — احسن البیان · معارف القرآن · تبیان القرآن",
+      "مشترک: احسن البیان، معارف القرآن، تبیان القرآن",
     );
     expect(
       mark("احسن البیان رومی ٹیٹس کا قول نقل کرتا ہے، معارف القرآن بابلی تباہی پر گفتگو کرتا ہے۔"),
-    ).toBe("مشترک — احسن البیان · معارف القرآن");
+    ).toBe("مشترک: احسن البیان، معارف القرآن");
   });
 
   it("marks nothing when the note names no tafsīr, rather than guessing one", () => {

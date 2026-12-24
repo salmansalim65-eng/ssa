@@ -33,9 +33,14 @@ export function tafsirSource(body: string): Attribution | null {
   return { shared: named.length > 1, names: named };
 }
 
-/** The corner mark, as one line: a name, or "shared" and the names it covers. */
+/**
+ * The corner mark, as one line: a name, or "shared" and the tafsīrs it covers.
+ *
+ * A shared claim is written ONCE, here, with the tafsīrs that carry it named
+ * after it — not repeated under each of them.
+ */
 export function attributionText(a: Attribution): string {
-  return a.shared ? `${SHARED_LABEL} — ${a.names.join(" · ")}` : a.names[0];
+  return a.shared ? `${SHARED_LABEL}: ${a.names.join("، ")}` : a.names[0];
 }
 
 /**

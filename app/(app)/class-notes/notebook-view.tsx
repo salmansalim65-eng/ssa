@@ -128,7 +128,11 @@ export function NotebookView({
           <Link
             // A class that says which sūra it reads opens at ITS first page;
             // the whole muṣḥaf is still a press away, from there.
-            href={mushafPages.length ? `/class-notes/mushaf/taj/${mushafPages[0]}` : "/class-notes/mushaf/taj"}
+            href={
+              mushafPages.length
+                ? `/class-notes/mushaf/taj/${mushafPages[0]}${selectedId ? `?class=${selectedId}` : ""}`
+                : "/class-notes/mushaf/taj"
+            }
             className="mb-1 ms-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border bg-card px-3 text-xs hover:bg-accent md:ms-0"
           >
             <BookOpenIcon className="size-3.5" /> <span className="font-nastaliq">مصحف</span>
@@ -220,7 +224,10 @@ export function NotebookView({
                 {mushafPages.map((n) => (
                   <li key={n}>
                     <Link
-                      href={`/class-notes/mushaf/taj/${n}`}
+                      // The page remembers the class it was opened from, so
+                      // Back returns to that class's tab rather than to the
+                      // import screen, which is nobody's way in.
+                      href={`/class-notes/mushaf/taj/${n}${selectedId ? `?class=${selectedId}` : ""}`}
                       className="font-nastaliq mx-2 flex items-center gap-2 rounded-md px-3 py-1.5 text-sm hover:bg-background/60"
                     >
                       <BookOpenIcon className="size-3.5 shrink-0 text-muted-foreground" />

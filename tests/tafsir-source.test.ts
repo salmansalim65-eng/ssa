@@ -5,6 +5,7 @@ import {
   isSurahSummary,
   looksUrdu,
   tafsirSource,
+  unbreakable,
 } from "@/lib/class-notes/tafsir-source";
 
 const mark = (body: string) => {
@@ -13,19 +14,23 @@ const mark = (body: string) => {
 };
 
 describe("tafsirSource", () => {
+  // A tafsīr's name must not break across lines, so the space inside it is
+  // unbreakable. The separators between names are ordinary and may break.
+  const name = unbreakable;
+
   it("takes the one tafsīr the note names, in full", () => {
-    expect(mark("۲۔ ہدایت اور توحید: … معارف القرآن اللہ کو واحد کارساز ماننے کو …")).toBe("معارف القرآن");
-    expect(mark("۳۔ نوحؑ کی مثال: … احسن البیان اس یاد دہانی کو …")).toBe("احسن البیان");
-    expect(mark("تبیان القرآن میں براق کی روایت سے استدلال ہے۔")).toBe("تبیان القرآن");
+    expect(mark("۲۔ ہدایت اور توحید: … معارف القرآن اللہ کو واحد کارساز ماننے کو …")).toBe(name("معارف القرآن"));
+    expect(mark("۳۔ نوحؑ کی مثال: … احسن البیان اس یاد دہانی کو …")).toBe(name("احسن البیان"));
+    expect(mark("تبیان القرآن میں براق کی روایت سے استدلال ہے۔")).toBe(name("تبیان القرآن"));
   });
 
   it("writes a shared point once, with the tafsīrs it belongs to beside it", () => {
     expect(mark("تینوں تفاسیر کے مطابق یہ جسمانی سفر تھا۔")).toBe(
-      "مشترک: احسن البیان، معارف القرآن، تبیان القرآن",
+      `مشترک: ${name("احسن البیان")}، ${name("معارف القرآن")}، ${name("تبیان القرآن")}`,
     );
     expect(
       mark("احسن البیان رومی ٹیٹس کا قول نقل کرتا ہے، معارف القرآن بابلی تباہی پر گفتگو کرتا ہے۔"),
-    ).toBe("مشترک: احسن البیان، معارف القرآن");
+    ).toBe(`مشترک: ${name("احسن البیان")}، ${name("معارف القرآن")}`);
   });
 
   it("marks nothing when the note names no tafsīr, rather than guessing one", () => {

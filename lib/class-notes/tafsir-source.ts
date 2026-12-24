@@ -40,7 +40,20 @@ export function tafsirSource(body: string): Attribution | null {
  * after it — not repeated under each of them.
  */
 export function attributionText(a: Attribution): string {
-  return a.shared ? `${SHARED_LABEL}: ${a.names.join("، ")}` : a.names[0];
+  const whole = a.names.map(unbreakable);
+  return a.shared ? `${SHARED_LABEL}: ${whole.join("، ")}` : whole[0];
+}
+
+/**
+ * A tafsīr's name is one thing, so it is kept on one line.
+ *
+ * The mark can wrap — on a phone three names will not sit on one line — but it
+ * must wrap BETWEEN names. «تبیان القرآن» split across two lines reads as two
+ * half-titles, so the space inside a name is made unbreakable while the
+ * separators between names stay ordinary.
+ */
+export function unbreakable(name: string): string {
+  return name.replace(/ /g, "\u00a0");
 }
 
 /**

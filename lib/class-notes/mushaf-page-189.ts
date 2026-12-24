@@ -46,6 +46,8 @@ export type AyahNote = {
   /** point, example or reference — the class's own kinds. */
   kind: string;
   body: string;
+  /** The corner mark the approved draft gave this passage, where it gave one. */
+  sourceLabel?: string;
   /** The class and topic it was written under, so it can be found again. */
   from?: string;
   needsVerification?: boolean;

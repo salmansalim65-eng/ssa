@@ -1,0 +1,363 @@
+"use server";
+
+import { cookies, headers } from "next/headers";
+import { revalidatePath } from "next/cache";
+
+import { requireUser } from "@/lib/auth/session";
+import { createClient } from "@/lib/supabase/server";
+import { originOf } from "@/lib/class-notes/oauth";
+import { sealKey, sealToken, unsealToken } from "@/lib/notes/seal";
+import {
+  consentUrl,
+  exchangeCode,
+  microsoftOn,
+  notebooks as graphNotebooks,
+  pageHtml,
+  pagesOf,
+  refreshAccess,
+  sectionsOf,
+  whoAmI,
+  type Notebook,
+} from "@/lib/notes/onenote";
+import { droppedNote, pageText } from "@/lib/notes/onenote-text";
+import { planPages, tally, type Existing, type Incoming } from "@/lib/notes/import-plan";
+
+/*
+ * Copying a personal OneNote notebook into My Notes.
+ *
+ * Everything here is the signed-in person's own: their Microsoft account,
+ * their notebook, their pages. Nothing is company-wide, nothing is shared, and
+ * the connection is read-only — see lib/notes/onenote.ts for the scopes.
+ */
+
+const STATE_COOKIE = "ssa_onenote_state";
+const SOURCE = "onenote";
+
+async function ctx() {
+  const user = await requireUser();
+  return { user, core: (await createClient()).schema("core") };
+}
+
+type Row = {
+  account: string | null;
+  notebook_id: string | null;
+  notebook_name: string | null;
+  secret: string | null;
+  last_import_at: string | null;
+  last_error: string | null;
+};
+
+export type OnenoteStatus = {
+  /** The app registration is in place (the two environment variables). */
+  configured: boolean;
+  /** The database has the columns and the table this needs. */
+  schemaReady: boolean;
+  connected: boolean;
+  account: string | null;
+  notebookId: string | null;
+  notebookName: string | null;
+  lastImportAt: string | null;
+  lastError: string | null;
+};
+
+export async function onenoteStatus(): Promise<OnenoteStatus> {
+  const base: OnenoteStatus = {
+    configured: microsoftOn(),
+    schemaReady: true,
+    connected: false,
+    account: null,
+    notebookId: null,
+    notebookName: null,
+    lastImportAt: null,
+    lastError: null,
+  };
+  try {
+    const { user, core } = await ctx();
+    const { data, error } = await core
+      .from("note_onenote")
+      .select("account, notebook_id, notebook_name, secret, last_import_at, last_error")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    // The table arrives with migration 0165. Until that is applied the card
+    // says what is missing instead of throwing a page away.
+    if (error) return { ...base, schemaReady: false };
+    const row = data as Row | null;
+    return {
+      ...base,
+      connected: Boolean(row?.secret),
+      account: row?.account ?? null,
+      notebookId: row?.notebook_id ?? null,
+      notebookName: row?.notebook_name ?? null,
+      lastImportAt: row?.last_import_at ?? null,
+      lastError: row?.last_error ?? null,
+    };
+  } catch {
+    return { ...base, schemaReady: false };
+  }
+}
+
+async function origin() {
+  return originOf(await headers());
+}
+
+/** Where to send the person to sign in to their own Microsoft account. */
+export async function onenoteConsentUrl(): Promise<{ url?: string; error?: string }> {
+  await requireUser();
+  if (!microsoftOn()) return { error: "Microsoft app registration ابھی نہیں ہوئی" };
+  const state = crypto.randomUUID();
+  (await cookies()).set(STATE_COOKIE, state, {
+    httpOnly: true,
+    secure: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 600,
+  });
+  return { url: consentUrl(await origin(), state) };
+}
+
+/**
+ * Finish the sign in. Called by the callback route, never by the browser.
+ *
+ * The state cookie is checked first: a code that arrives without the cookie
+ * this server set is not the answer to a request this person made.
+ */
+export async function storeOnenoteConnection(code: string, state: string): Promise<string | null> {
+  const jar = await cookies();
+  const expected = jar.get(STATE_COOKIE)?.value;
+  jar.delete(STATE_COOKIE);
+  if (!expected || expected !== state) return "یہ درخواست اسی براؤزر کی نہیں لگتی";
+
+  const key = sealKey();
+  if (!key) return "سرور پر خفیہ کلید موجود نہیں";
+
+  try {
+    const { user, core } = await ctx();
+    const { access, refresh } = await exchangeCode(code, await origin());
+    if (!refresh) return "Microsoft نے دوبارہ داخل ہونے کی اجازت نہیں دی";
+    const account = await whoAmI(access).catch(() => "");
+    const { error } = await core.from("note_onenote").upsert(
+      {
+        user_id: user.id,
+        account: account || null,
+        secret: sealToken(refresh, key),
+        connected_at: new Date().toISOString(),
+        last_error: null,
+      },
+      { onConflict: "user_id" },
+    );
+    if (error) return error.message;
+    revalidatePath("/notes");
+    return null;
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
+
+export async function disconnectOnenote(): Promise<{ error?: string }> {
+  const { user, core } = await ctx();
+  const { error } = await core.from("note_onenote").delete().eq("user_id", user.id);
+  if (error) return { error: error.message };
+  revalidatePath("/notes");
+  return {};
+}
+
+/** An access token for this person, from the sealed refresh token. */
+async function accessFor(): Promise<{ access?: string; error?: string }> {
+  const key = sealKey();
+  if (!key) return { error: "سرور پر خفیہ کلید موجود نہیں" };
+  const { user, core } = await ctx();
+  const { data } = await core.from("note_onenote").select("secret").eq("user_id", user.id).maybeSingle();
+  const sealed = (data as { secret: string | null } | null)?.secret;
+  const refresh = sealed ? unsealToken(sealed, key) : null;
+  if (!refresh) return { error: "Microsoft سے رابطہ نہیں جڑا" };
+  try {
+    const { access, refresh: rolled } = await refreshAccess(refresh);
+    // Microsoft rolls the refresh token; keep the new one or the next import
+    // would ask the person to sign in again.
+    if (rolled && rolled !== refresh) {
+      await core.from("note_onenote").update({ secret: sealToken(rolled, key) }).eq("user_id", user.id);
+    }
+    return { access };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+export async function onenoteNotebooks(): Promise<{ notebooks?: Notebook[]; error?: string }> {
+  const { access, error } = await accessFor();
+  if (!access) return { error };
+  try {
+    return { notebooks: await graphNotebooks(access) };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+export async function chooseNotebook(id: string, name: string): Promise<{ error?: string }> {
+  const { user, core } = await ctx();
+  const { error } = await core
+    .from("note_onenote")
+    .update({ notebook_id: id, notebook_name: name })
+    .eq("user_id", user.id);
+  if (error) return { error: error.message };
+  revalidatePath("/notes");
+  return {};
+}
+
+export type ImportReport = {
+  error?: string;
+  sections: number;
+  created: number;
+  updated: number;
+  unchanged: number;
+  kept: number;
+  /** What could not be carried across, counted per page that had any. */
+  left: string[];
+};
+
+/**
+ * Copy the chosen notebook in.
+ *
+ * Read-only on the Microsoft side; on this side it writes only the signed-in
+ * person's own rows, and only ever leaves a page it did not bring itself.
+ */
+export async function importFromOnenote(): Promise<ImportReport> {
+  const empty: ImportReport = { sections: 0, created: 0, updated: 0, unchanged: 0, kept: 0, left: [] };
+  const { user, core } = await ctx();
+
+  const { data: conn } = await core
+    .from("note_onenote")
+    .select("notebook_id, notebook_name")
+    .eq("user_id", user.id)
+    .maybeSingle();
+  const notebookId = (conn as { notebook_id: string | null } | null)?.notebook_id;
+  if (!notebookId) return { ...empty, error: "پہلے نوٹ بک منتخب کریں" };
+
+  const { access, error: tokenErr } = await accessFor();
+  if (!access) return { ...empty, error: tokenErr };
+
+  const report: ImportReport = { ...empty, left: [] };
+  try {
+    const sections = await sectionsOf(access, notebookId);
+    report.sections = sections.length;
+
+    // Where the imported sections already are, so the same OneNote section
+    // lands in the same tab rather than making a new one each time.
+    const { data: mineRows } = await core
+      .from("note_sections")
+      .select("id, name, position, source_id")
+      .eq("user_id", user.id)
+      .eq("source", SOURCE);
+    const bySource = new Map(
+      ((mineRows ?? []) as { id: string; source_id: string }[]).map((r) => [r.source_id, r.id]),
+    );
+    const { count } = await core
+      .from("note_sections")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id);
+    let nextPosition = count ?? 0;
+
+    for (const section of sections) {
+      let sectionId = bySource.get(section.id);
+      if (!sectionId) {
+        const { data, error } = await core
+          .from("note_sections")
+          .insert({
+            user_id: user.id,
+            name: section.displayName.slice(0, 120) || "OneNote",
+            position: nextPosition++,
+            source: SOURCE,
+            source_id: section.id,
+          })
+          .select("id")
+          .single();
+        if (error) throw new Error(error.message);
+        sectionId = data.id as string;
+      }
+
+      const pages = await pagesOf(access, section.id);
+      const incoming: Incoming[] = pages.map((p) => ({
+        sourceId: p.id,
+        title: (p.title || "Untitled").slice(0, 300),
+        changedAt: p.lastModifiedDateTime,
+      }));
+
+      const { data: hereRows } = await core
+        .from("note_pages")
+        .select("id, source_id, body, imported_body, source_changed_at, position")
+        .eq("user_id", user.id)
+        .eq("section_id", sectionId)
+        .eq("source", SOURCE);
+      const existing: Existing[] = ((hereRows ?? []) as {
+        id: string;
+        source_id: string;
+        body: string;
+        imported_body: string | null;
+        source_changed_at: string | null;
+      }[]).map((r) => ({
+        id: r.id,
+        sourceId: r.source_id,
+        body: r.body,
+        importedBody: r.imported_body,
+        changedAt: r.source_changed_at,
+      }));
+
+      const decisions = planPages(existing, incoming);
+      let position = existing.length;
+
+      for (const d of decisions) {
+        if (d.verb === "unchanged" || d.verb === "kept") continue;
+        const html = await pageHtml(access, d.page.sourceId);
+        const { text, dropped } = pageText(html);
+        const note = droppedNote(dropped);
+        if (note) report.left.push(`${d.page.title} — ${note}`);
+        const now = new Date().toISOString();
+        if (d.verb === "create") {
+          const { error } = await core.from("note_pages").insert({
+            user_id: user.id,
+            section_id: sectionId,
+            title: d.page.title,
+            body: text,
+            imported_body: text,
+            imported_at: now,
+            source: SOURCE,
+            source_id: d.page.sourceId,
+            source_changed_at: d.page.changedAt,
+            position: position++,
+          });
+          if (error) throw new Error(error.message);
+        } else {
+          const { error } = await core
+            .from("note_pages")
+            .update({
+              title: d.page.title,
+              body: text,
+              imported_body: text,
+              imported_at: now,
+              source_changed_at: d.page.changedAt,
+            })
+            .eq("id", d.id)
+            .eq("user_id", user.id);
+          if (error) throw new Error(error.message);
+        }
+      }
+
+      const t = tally(decisions);
+      report.created += t.created;
+      report.updated += t.updated;
+      report.unchanged += t.unchanged;
+      report.kept += t.kept;
+    }
+
+    await core
+      .from("note_onenote")
+      .update({ last_import_at: new Date().toISOString(), last_error: null })
+      .eq("user_id", user.id);
+    revalidatePath("/notes");
+    return report;
+  } catch (e) {
+    const message = (e as Error).message;
+    await core.from("note_onenote").update({ last_error: message.slice(0, 500) }).eq("user_id", user.id);
+    return { ...report, error: message };
+  }
+}

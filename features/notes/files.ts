@@ -93,8 +93,8 @@ export async function recordPageFile(input: {
   const { user, supabase } = await ctx();
   const core = supabase.schema("core");
 
-  if (!input.path.startsWith(`${user.id}/`)) return { error: "یہ جگہ آپ کی نہیں" };
-  if (input.sizeBytes > MAX_FILE_BYTES) return { error: "فائل بہت بڑی ہے" };
+  if (!input.path.startsWith(`${user.id}/`)) return { error: "That location is not yours" };
+  if (input.sizeBytes > MAX_FILE_BYTES) return { error: "The file is too large" };
 
   const { data: page } = await core
     .from("note_pages")
@@ -102,7 +102,7 @@ export async function recordPageFile(input: {
     .eq("user_id", user.id)
     .eq("id", input.pageId)
     .maybeSingle();
-  if (!page) return { error: "صفحہ نہیں ملا" };
+  if (!page) return { error: "Page not found" };
 
   const kind = (input.contentType ?? "").startsWith("image/") ? "image" : "file";
   const { count } = await core

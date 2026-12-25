@@ -68,20 +68,45 @@ export function PersonalNotebook({ sections, pages }: { sections: Section[]; pag
 
       {sections.length === 0 ? (
         <p className="rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">
-          Abhi koi section nahi. Oopar «Naya section» se shuru karein — jaise OneNote me General, Travel, Contacts.
+          No sections yet. Start with “New section” above — the way OneNote has General, Travel, Contacts.
         </p>
       ) : (
         <NotebookPanes
           borderColour={colour}
           topics={
             <div className="space-y-2 p-3">
+              {/* Which section is open, and the way to throw it away.
+                  Deleting one used to live inside a panel that opens on a
+                  DOUBLE TAP on its tab — findable if you already know, and on
+                  a phone not findable at all. It is here now, beside the
+                  section's own name, where somebody looking for it will look.
+                  The double-tap panel keeps it too, with renaming and colour. */}
+              {section && (
+                <div className="flex items-center gap-2 border-b pb-2">
+                  <span
+                    aria-hidden
+                    className="size-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: section.colour }}
+                  />
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium" dir="auto" title={section.name}>
+                    {section.name}
+                  </span>
+                  <DeleteSectionButton
+                    section={section}
+                    onGone={() => {
+                      setSectionId("");
+                      setPageId(null);
+                    }}
+                  />
+                </div>
+              )}
               {section && <NewPageForm sectionId={section.id} onMade={setPageId} />}
               <div className="relative">
                 <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
                 <input
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
-                  placeholder="Safhe dhoondein"
+                  placeholder="Search pages"
                   className="h-8 w-full rounded-md border bg-background pl-8 text-sm"
                 />
               </div>
@@ -107,7 +132,7 @@ export function PersonalNotebook({ sections, pages }: { sections: Section[]; pag
                 ))}
                 {(found ?? mine).length === 0 && (
                   <li className="px-1 py-2 text-xs text-muted-foreground">
-                    {found ? "Kuch nahi mila." : "Is section me abhi koi safha nahi."}
+                    {found ? "Nothing found." : "No pages in this section yet."}
                   </li>
                 )}
               </ul>
@@ -120,10 +145,45 @@ export function PersonalNotebook({ sections, pages }: { sections: Section[]; pag
   );
 }
 
+/**
+ * Throw away the open section, and everything in it.
+ *
+ * The same question as the panel on the tab asks, word for word, because it
+ * is the same deed and a different wording would make it look like a
+ * different, smaller one. It is a real button with room for a thumb, not an
+ * icon hidden behind a gesture.
+ */
+function DeleteSectionButton({ section, onGone }: { section: Section; onGone: () => void }) {
+  const [busy, start] = useTransition();
+
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => {
+        if (!confirm(`"${section.name}" and all its pages will be deleted. Are you sure?`)) return;
+        start(async () => {
+          const r = await deleteSection(section.id);
+          if (r && "error" in r && r.error) {
+            alert(r.error);
+            return;
+          }
+          onGone();
+        });
+      }}
+      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-destructive/40 px-2.5 text-xs text-destructive hover:bg-destructive/10 disabled:opacity-60"
+      title="Delete this section and all its pages"
+    >
+      {busy ? <Loader2Icon className="size-3.5 animate-spin" /> : <Trash2Icon className="size-3.5" />}
+      Delete section
+    </button>
+  );
+}
+
 function Empty() {
   return (
     <div className="p-10 text-center text-sm text-muted-foreground">
-      Daayein se koi safha chunein, ya naya banayein.
+      Pick a page on the right, or make a new one.
     </div>
   );
 }
@@ -170,7 +230,7 @@ function SectionTabs({
               )}
               style={{ backgroundColor: s.colour }}
               dir="auto"
-              title={`${s.name} — naam badalne ke liye do baar dabayein`}
+              title={`${s.name} — double-tap to rename`}
             >
               {s.name}
             </button>
@@ -189,7 +249,7 @@ function SectionTabs({
               if (e.key === "Enter") make();
               if (e.key === "Escape") setAdding(false);
             }}
-            placeholder="Section ka naam"
+            placeholder="Section name"
             className="h-8 w-40 rounded-md border bg-background px-2 text-sm"
             dir="auto"
           />
@@ -206,7 +266,7 @@ function SectionTabs({
           onClick={() => setAdding(true)}
           className="mb-1 inline-flex h-8 items-center gap-1.5 rounded-md border bg-card px-3 text-xs hover:bg-accent"
         >
-          <PlusIcon className="size-3.5" /> Naya section
+          <PlusIcon className="size-3.5" /> New section
         </button>
       )}
     </div>
@@ -246,7 +306,7 @@ function SectionEditor({ section, onDone }: { section: Section; onDone: () => vo
           onClick={() => start(async () => { await renameSection(section.id, name); onDone(); })}
           disabled={busy}
           className="rounded-md border p-1.5 hover:bg-accent"
-          aria-label="Naam mehfooz karein"
+          aria-label="Save name"
         >
           {busy ? <Loader2Icon className="size-3.5 animate-spin" /> : <PencilIcon className="size-3.5" />}
         </button>
@@ -269,12 +329,12 @@ function SectionEditor({ section, onDone }: { section: Section; onDone: () => vo
       <button
         type="button"
         onClick={() => {
-          if (!confirm(`"${section.name}" aur is ke saare safhe mit jayenge. Yaqeen hai?`)) return;
+          if (!confirm(`"${section.name}" and all its pages will be deleted. Are you sure?`)) return;
           start(async () => { await deleteSection(section.id); onDone(); });
         }}
         className="flex w-full items-center justify-center gap-1.5 rounded-md border border-destructive/40 px-2 py-1.5 text-xs text-destructive hover:bg-destructive/10"
       >
-        <Trash2Icon className="size-3.5" /> Section mitayein
+        <Trash2Icon className="size-3.5" /> Delete section
       </button>
     </div>
   );
@@ -299,7 +359,7 @@ function NewPageForm({ sectionId, onMade }: { sectionId: string; onMade: (id: st
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && make()}
-        placeholder="Naya safha"
+        placeholder="New page"
         className="h-8 w-full rounded-md border bg-background px-2 text-sm"
         dir="auto"
       />
@@ -308,7 +368,7 @@ function NewPageForm({ sectionId, onMade }: { sectionId: string; onMade: (id: st
         onClick={make}
         disabled={busy}
         className="shrink-0 rounded-md border p-1.5 hover:bg-accent"
-        aria-label="Safha banayein"
+        aria-label="Create page"
       >
         {busy ? <Loader2Icon className="size-3.5 animate-spin" /> : <PlusIcon className="size-3.5" />}
       </button>
@@ -346,13 +406,13 @@ function PageEditor({ id, onGone }: { id: string; onGone: () => void }) {
   const save = () =>
     start(async () => {
       const r = await savePage(id, title, body);
-      setSaved("error" in r ? r.error! : "Mehfooz ho gaya");
+      setSaved("error" in r ? r.error! : "Saved");
     });
 
   if (!loaded)
     return (
       <div className="flex items-center justify-center p-10 text-sm text-muted-foreground">
-        <Loader2Icon className="mr-2 size-4 animate-spin" /> khul raha hai…
+        <Loader2Icon className="mr-2 size-4 animate-spin" /> opening…
       </div>
     );
 
@@ -364,7 +424,7 @@ function PageEditor({ id, onGone }: { id: string; onGone: () => void }) {
           onChange={(e) => { setTitle(e.target.value); setSaved(null); }}
           className="min-w-0 flex-1 rounded-md border-0 bg-transparent px-0 text-xl font-semibold outline-none focus:ring-0"
           dir="auto"
-          placeholder="Unwan"
+          placeholder="Title"
         />
         <button
           type="button"
@@ -372,16 +432,16 @@ function PageEditor({ id, onGone }: { id: string; onGone: () => void }) {
           disabled={busy}
           className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground hover:opacity-90 disabled:opacity-60"
         >
-          {busy ? <Loader2Icon className="size-4 animate-spin" /> : <CheckIcon className="size-4" />} Mehfooz karein
+          {busy ? <Loader2Icon className="size-4 animate-spin" /> : <CheckIcon className="size-4" />} Save
         </button>
         <button
           type="button"
           onClick={() => {
-            if (!confirm("Ye safha mit jayega. Yaqeen hai?")) return;
+            if (!confirm("This page will be deleted. Are you sure?")) return;
             start(async () => { await deletePage(id); onGone(); });
           }}
           className="rounded-md border border-destructive/40 p-1.5 text-destructive hover:bg-destructive/10"
-          aria-label="Safha mitayein"
+          aria-label="Delete page"
         >
           <Trash2Icon className="size-4" />
         </button>
@@ -392,7 +452,7 @@ function PageEditor({ id, onGone }: { id: string; onGone: () => void }) {
       <textarea
         value={body}
         onChange={(e) => { setBody(e.target.value); setSaved(null); }}
-        placeholder="Yahan likhein — ya apni purani notebook se copy kar ke paste kar dein."
+        placeholder="Write here — or copy a note from your old notebook and paste it in."
         className="min-h-[50vh] flex-1 resize-y rounded-lg border bg-background p-3 text-sm leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
         dir="auto"
       />

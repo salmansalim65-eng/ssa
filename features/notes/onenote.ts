@@ -119,7 +119,7 @@ async function origin() {
 /** Where to send the person to sign in to their own Microsoft account. */
 export async function onenoteConsentUrl(): Promise<{ url?: string; error?: string }> {
   await requireUser();
-  if (!microsoftOn()) return { error: "Microsoft app registration ابھی نہیں ہوئی" };
+  if (!microsoftOn()) return { error: "The Microsoft app registration is not set up yet" };
   const state = crypto.randomUUID();
   (await cookies()).set(STATE_COOKIE, state, {
     httpOnly: true,
@@ -141,15 +141,15 @@ export async function storeOnenoteConnection(code: string, state: string): Promi
   const jar = await cookies();
   const expected = jar.get(STATE_COOKIE)?.value;
   jar.delete(STATE_COOKIE);
-  if (!expected || expected !== state) return "یہ درخواست اسی براؤزر کی نہیں لگتی";
+  if (!expected || expected !== state) return "This request does not look like it came from this browser";
 
   const key = sealKey();
-  if (!key) return "سرور پر خفیہ کلید موجود نہیں";
+  if (!key) return "The server has no sealing key";
 
   try {
     const { user, core } = await ctx();
     const { access, refresh } = await exchangeCode(code, await origin());
-    if (!refresh) return "Microsoft نے دوبارہ داخل ہونے کی اجازت نہیں دی";
+    if (!refresh) return "Microsoft did not grant permission to sign in again";
     const account = await whoAmI(access).catch(() => "");
     const { error } = await core.from("note_onenote").upsert(
       {
@@ -180,12 +180,12 @@ export async function disconnectOnenote(): Promise<{ error?: string }> {
 /** An access token for this person, from the sealed refresh token. */
 async function accessFor(): Promise<{ access?: string; error?: string }> {
   const key = sealKey();
-  if (!key) return { error: "سرور پر خفیہ کلید موجود نہیں" };
+  if (!key) return { error: "The server has no sealing key" };
   const { user, core } = await ctx();
   const { data } = await core.from("note_onenote").select("secret").eq("user_id", user.id).maybeSingle();
   const sealed = (data as { secret: string | null } | null)?.secret;
   const refresh = sealed ? unsealToken(sealed, key) : null;
-  if (!refresh) return { error: "Microsoft سے رابطہ نہیں جڑا" };
+  if (!refresh) return { error: "Not connected to Microsoft" };
   try {
     const { access, refresh: rolled } = await refreshAccess(refresh);
     // Microsoft rolls the refresh token; keep the new one or the next import
@@ -254,7 +254,7 @@ async function storeAssets(
     if (already.has(asset.resourceId)) continue;
     const got = await resourceBytes(access, asset.url, deadline);
     if ("tooBig" in got) {
-      tooBig.push(`${asset.name} — ${Math.round(got.tooBig / (1024 * 1024))} MB، بہت بڑی`);
+      tooBig.push(`${asset.name} — ${Math.round(got.tooBig / (1024 * 1024))} MB, too large`);
       continue;
     }
     const safe = asset.name.replace(/[^\w.\- ]+/g, "_").slice(0, 120) || "file";
@@ -327,7 +327,7 @@ export async function importFromOnenote(): Promise<ImportReport> {
     .eq("user_id", user.id)
     .maybeSingle();
   const notebookId = (conn as { notebook_id: string | null } | null)?.notebook_id;
-  if (!notebookId) return { ...empty, error: "پہلے نوٹ بک منتخب کریں" };
+  if (!notebookId) return { ...empty, error: "Choose a notebook first" };
 
   const { access, error: tokenErr } = await accessFor();
   if (!access) return { ...empty, error: tokenErr };
@@ -370,7 +370,7 @@ export async function importFromOnenote(): Promise<ImportReport> {
         // notebook still comes in. Anything else is a real failure and stops
         // the import, because carrying on past one would quietly lose notes.
         if (isLockedSection(e)) {
-          report.locked.push(section.displayName || "(بے نام سیکشن)");
+          report.locked.push(section.displayName || "(unnamed section)");
           // An earlier run made a tab for this section before it tried to read
           // it, and then stopped. That tab has nothing in it and never can
           // have, so it is taken away rather than left looking like notes that

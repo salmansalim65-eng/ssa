@@ -56,13 +56,13 @@ export function PageFiles({ pageId }: { pageId: string }) {
     const file = chosen?.[0];
     if (!file) return;
     if (file.size > MAX_FILE_BYTES) {
-      setSaid("فائل ۵۰ MB سے بڑی ہے");
+      setSaid("File is larger than 50 MB");
       return;
     }
     start(async () => {
       setSaid(null);
       const { folder, error } = await noteFileFolder();
-      if (!folder) return setSaid(error ?? "جگہ نہیں ملی");
+      if (!folder) return setSaid(error ?? "No place to store it");
       const clean = file.name.replace(/[^\w.\- ]+/g, "_").slice(0, 120) || "file";
       const path = `${folder}/${pageId}/${Date.now()}-${clean}`;
       const supabase = createClient();
@@ -84,7 +84,7 @@ export function PageFiles({ pageId }: { pageId: string }) {
   };
 
   const drop = (id: string, name: string) => {
-    if (!confirm(`"${name}" hat jayegi. Yaqeen hai?`)) return;
+    if (!confirm(`"${name}" will be removed. Are you sure?`)) return;
     start(async () => {
       const r = await deletePageFile(id);
       if (r.error) return setSaid(r.error);
@@ -100,12 +100,12 @@ export function PageFiles({ pageId }: { pageId: string }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-1.5 text-sm font-medium">
           <PaperclipIcon className="size-3.5" />
-          Tasveerein aur filein
+          Pictures and files
           {files && files.length > 0 && <span className="text-muted-foreground">({files.length})</span>}
         </h3>
         <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border bg-card px-2.5 py-1 text-xs hover:bg-accent">
           {busy ? <Loader2Icon className="size-3.5 animate-spin" /> : <UploadIcon className="size-3.5" />}
-          PDF ya tasveer lagayein
+          Attach a PDF or picture
           <input
             ref={input}
             type="file"
@@ -118,13 +118,13 @@ export function PageFiles({ pageId }: { pageId: string }) {
       </div>
 
       <p className="mt-1 text-xs text-muted-foreground">
-        Sirf aap dekh sakte hain. Hath se likhe safhe ke liye OneNote se PDF bana kar yahan laga dein.
+        Only you can see these. For a handwritten page, save it from OneNote as a PDF and attach it here.
       </p>
 
       {files === null ? (
-        <p className="mt-2 text-xs text-muted-foreground">khul raha hai…</p>
+        <p className="mt-2 text-xs text-muted-foreground">opening…</p>
       ) : files.length === 0 ? (
-        <p className="mt-2 text-xs text-muted-foreground">Is safhe par abhi koi tasveer ya file nahi.</p>
+        <p className="mt-2 text-xs text-muted-foreground">No pictures or files on this page yet.</p>
       ) : (
         <>
           {images.length > 0 && (
@@ -152,7 +152,7 @@ export function PageFiles({ pageId }: { pageId: string }) {
                       type="button"
                       onClick={() => drop(f.id, f.name)}
                       className="shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:text-destructive"
-                      aria-label="Hatayein"
+                      aria-label="Remove"
                     >
                       <Trash2Icon className="size-3.5" />
                     </button>
@@ -187,7 +187,7 @@ export function PageFiles({ pageId }: { pageId: string }) {
                     type="button"
                     onClick={() => drop(f.id, f.name)}
                     className="shrink-0 text-muted-foreground hover:text-destructive"
-                    aria-label="Hatayein"
+                    aria-label="Remove"
                   >
                     <Trash2Icon className="size-3.5" />
                   </button>

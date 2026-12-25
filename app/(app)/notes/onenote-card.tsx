@@ -56,13 +56,13 @@ export function OnenoteCard({ status, said }: { status: OnenoteStatus; said?: st
     start(async () => {
       setSignInUrl(null);
       const r = await onenoteConsentUrl();
-      if (r.error || !r.url) return fail(r.error ?? "نہیں کھلا");
+      if (r.error || !r.url) return fail(r.error ?? "It did not open");
       // SSA opens each page of the menu inside a frame, and Microsoft's sign in
       // refuses to be drawn inside one — it would show a blank broken page.
       // So the WHOLE window goes, and Microsoft sends it back to My Notes.
       if (!openOutsideFrame(r.url)) {
         setSignInUrl(r.url);
-        fail("براؤزر نے نیا صفحہ کھلنے نہیں دیا — نیچے دیے لنک پر دبائیں");
+        fail("The browser would not open a new page — use the link below");
       }
     });
 
@@ -71,7 +71,7 @@ export function OnenoteCard({ status, said }: { status: OnenoteStatus; said?: st
       const r = await onenoteNotebooks();
       if (r.error) return fail(r.error);
       setBooks(r.notebooks ?? []);
-      if (!r.notebooks?.length) fail("اس اکاؤنٹ میں کوئی نوٹ بک نہیں ملی");
+      if (!r.notebooks?.length) fail("No notebook found in this account");
     });
 
   const choose = (id: string, name: string) =>
@@ -79,7 +79,7 @@ export function OnenoteCard({ status, said }: { status: OnenoteStatus; said?: st
       const r = await chooseNotebook(id, name);
       if (r.error) return fail(r.error);
       setBooks(null);
-      ok(`نوٹ بک منتخب: ${name}`);
+      ok(`Notebook chosen: ${name}`);
       router.refresh();
     });
 
@@ -90,12 +90,12 @@ export function OnenoteCard({ status, said }: { status: OnenoteStatus; said?: st
       const r = await importFromOnenote();
       if (r.error) return fail(r.error);
       const counted =
-        `${r.sections} سیکشن — نئے صفحے ${r.created}، تازہ ہوئے ${r.updated}، ` +
-        `پہلے جیسے ${r.unchanged}، آپ کے اپنے ترمیم شدہ چھوڑ دیے ${r.kept}` +
-        (r.files ? `، تصویریں/فائلیں ${r.files}` : "");
+        `${r.sections} sections — ${r.created} new pages, ${r.updated} updated, ` +
+        `${r.unchanged} unchanged, ${r.kept} of your own edits left alone` +
+        (r.files ? `, ${r.files} pictures/files` : "");
       // A pause is not a failure, so it is not shown as one: what came in is
       // counted as usual, and under it, what to do next.
-      ok(r.paused ? `${counted} — ابھی رکا ہے۔ ${resumeNote(r.resumeAfterSeconds)}` : counted);
+      ok(r.paused ? `${counted} — paused for now. ${resumeNote(r.resumeAfterSeconds)}` : counted);
       setLocked(r.locked.length ? r.locked : null);
       setReport(r.left.length ? r.left : null);
       router.refresh();
@@ -105,39 +105,40 @@ export function OnenoteCard({ status, said }: { status: OnenoteStatus; said?: st
     start(async () => {
       const r = await disconnectOnenote();
       if (r.error) return fail(r.error);
-      ok("رابطہ ختم کر دیا");
+      ok("Disconnected");
       router.refresh();
     });
 
   return (
-    <section className="rounded-lg border bg-card p-4" dir="rtl">
+    <section className="rounded-lg border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-nastaliq flex items-center gap-2 text-lg font-bold">
+        <h2 className="flex items-center gap-2 text-lg font-bold">
           <NotebookPenIcon className="size-4" />
-          OneNote سے نوٹس لائیں
+          Bring notes in from OneNote
         </h2>
         {status.connected && status.account && (
-          <span className="text-xs text-muted-foreground" dir="ltr">
+          <span className="text-xs text-muted-foreground">
             {status.account}
           </span>
         )}
       </div>
 
-      <p className="font-nastaliq mt-1 text-sm text-muted-foreground">
-        آپ اپنے ذاتی Microsoft اکاؤنٹ میں خود داخل ہوں گے اور نوٹ بک منتخب کریں گے۔ OneNote میں کچھ نہیں بدلتا — اجازت
-        صرف پڑھنے کی ہے۔ دوبارہ دبانے سے صفحے دہرے نہیں ہوتے، اور جو صفحہ آپ نے یہاں بدل لیا ہو وہ جوں کا توں رہتا ہے۔
+      <p className="mt-1 text-sm text-muted-foreground">
+        You sign in to your own Microsoft account and pick the notebook. Nothing changes inside OneNote — the
+        permission is read-only. Pressing this again does not duplicate pages, and a page you have edited here is left
+        exactly as it is.
       </p>
 
       {!status.configured && (
-        <p className="font-nastaliq mt-3 flex items-start gap-1.5 text-sm text-amber-700 dark:text-amber-400">
+        <p className="mt-3 flex items-start gap-1.5 text-sm text-amber-700 dark:text-amber-400">
           <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
-          پہلے Microsoft ایپ رجسٹریشن درکار ہے (MS_CLIENT_ID اور MS_CLIENT_SECRET)۔
+          A Microsoft app registration is needed first (MS_CLIENT_ID and MS_CLIENT_SECRET).
         </p>
       )}
       {!status.schemaReady && (
-        <p className="font-nastaliq mt-1.5 flex items-start gap-1.5 text-sm text-amber-700 dark:text-amber-400">
+        <p className="mt-1.5 flex items-start gap-1.5 text-sm text-amber-700 dark:text-amber-400">
           <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
-          ڈیٹابیس میں مائگریشن ۰۱۶۵ ابھی نہیں لگی۔
+          Migration 0165 has not been applied to the database yet.
         </p>
       )}
 
@@ -147,10 +148,10 @@ export function OnenoteCard({ status, said }: { status: OnenoteStatus; said?: st
             type="button"
             onClick={connect}
             disabled={busy || !status.configured}
-            className="font-nastaliq inline-flex items-center gap-1.5 rounded-md border bg-primary px-3 py-1.5 text-sm text-primary-foreground hover:opacity-90 disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-md border bg-primary px-3 py-1.5 text-sm text-primary-foreground hover:opacity-90 disabled:opacity-60"
           >
             {busy ? <Loader2Icon className="size-4 animate-spin" /> : <NotebookPenIcon className="size-4" />}
-            Microsoft سے جڑیں
+            Connect to Microsoft
           </button>
         ) : (
           <>
@@ -158,28 +159,28 @@ export function OnenoteCard({ status, said }: { status: OnenoteStatus; said?: st
               type="button"
               onClick={pick}
               disabled={busy}
-              className="font-nastaliq inline-flex items-center gap-1.5 rounded-md border bg-card px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-md border bg-card px-3 py-1.5 text-sm hover:bg-accent disabled:opacity-60"
             >
               {busy ? <Loader2Icon className="size-4 animate-spin" /> : <NotebookPenIcon className="size-4" />}
-              {status.notebookName ? `نوٹ بک: ${status.notebookName}` : "نوٹ بک منتخب کریں"}
+              {status.notebookName ? `Notebook: ${status.notebookName}` : "Choose a notebook"}
             </button>
             <button
               type="button"
               onClick={bring}
               disabled={busy || !status.notebookId}
-              className="font-nastaliq inline-flex items-center gap-1.5 rounded-md border bg-primary px-3 py-1.5 text-sm text-primary-foreground hover:opacity-90 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-md border bg-primary px-3 py-1.5 text-sm text-primary-foreground hover:opacity-90 disabled:opacity-60"
             >
               {busy ? <Loader2Icon className="size-4 animate-spin" /> : <DownloadCloudIcon className="size-4" />}
-              نوٹس لائیں
+              Bring notes in
             </button>
             <button
               type="button"
               onClick={leave}
               disabled={busy}
-              className="font-nastaliq inline-flex items-center gap-1.5 rounded-md border bg-card px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-accent"
+              className="inline-flex items-center gap-1.5 rounded-md border bg-card px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-accent"
             >
               <LogOutIcon className="size-3.5" />
-              رابطہ ختم کریں
+              Disconnect
             </button>
           </>
         )}
@@ -194,7 +195,7 @@ export function OnenoteCard({ status, said }: { status: OnenoteStatus; said?: st
                 onClick={() => choose(b.id, b.displayName)}
                 disabled={busy}
                 className={cn(
-                  "font-nastaliq w-full rounded-md border px-3 py-1.5 text-right text-sm hover:bg-accent",
+                  "w-full rounded-md border px-3 py-1.5 text-left text-sm hover:bg-accent",
                   b.id === status.notebookId && "border-emerald-400 bg-emerald-50 dark:bg-emerald-950/30",
                 )}
               >
@@ -208,7 +209,7 @@ export function OnenoteCard({ status, said }: { status: OnenoteStatus; said?: st
       {note && (
         <p
           className={cn(
-            "font-nastaliq mt-3 flex items-start gap-1.5 text-sm",
+            "mt-3 flex items-start gap-1.5 text-sm",
             bad ? "text-destructive" : "text-foreground/80",
           )}
         >
@@ -227,10 +228,10 @@ export function OnenoteCard({ status, said }: { status: OnenoteStatus; said?: st
           wonders later where those notes went. */}
       {locked && (
         <div className="mt-2 rounded-md border bg-muted/50 px-3 py-2">
-          <p className="font-nastaliq text-xs font-semibold">
-            یہ سیکشن OneNote میں پاس ورڈ سے بند ہیں، اس لیے نہیں آئے — یہ وہیں رہیں گے:
+          <p className="text-xs font-semibold">
+            These sections are locked with a password in OneNote, so they did not come — they stay where they are:
           </p>
-          <ul className="font-nastaliq mt-1 space-y-0.5 text-xs text-muted-foreground">
+          <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
             {locked.map((l, i) => (
               <li key={i}>{l}</li>
             ))}
@@ -244,17 +245,17 @@ export function OnenoteCard({ status, said }: { status: OnenoteStatus; said?: st
             href={signInUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-nastaliq text-sm text-primary underline underline-offset-2"
+            className="text-sm text-primary underline underline-offset-2"
           >
-            Microsoft کے صفحے پر جائیں
+            Go to the Microsoft page
           </a>
         </p>
       )}
 
       {report && (
         <div className="mt-2 rounded-md border border-amber-300/70 bg-amber-50/60 px-3 py-2 dark:border-amber-800/60 dark:bg-amber-950/20">
-          <p className="font-nastaliq text-xs font-semibold">جو ساتھ نہیں آ سکا:</p>
-          <ul className="font-nastaliq mt-1 space-y-0.5 text-xs text-muted-foreground">
+          <p className="text-xs font-semibold">What could not come across:</p>
+          <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
             {report.map((r, i) => (
               <li key={i}>{r}</li>
             ))}
@@ -263,7 +264,7 @@ export function OnenoteCard({ status, said }: { status: OnenoteStatus; said?: st
       )}
 
       {status.lastError && !note && (
-        <p className="font-nastaliq mt-3 text-sm text-destructive">پچھلی بار: {status.lastError}</p>
+        <p className="mt-3 text-sm text-destructive">Last time: {status.lastError}</p>
       )}
     </section>
   );

@@ -9,18 +9,12 @@
  * Never the raw 429. "Microsoft Graph 429, code 20166" tells a person nothing
  * except that something broke, which is not even true.
  */
-const AR = ["۰", "۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹"];
-const urduDigits = (n: number) => String(n).replace(/\d/g, (d) => AR[Number(d)]);
-
 export function resumeNote(resumeAfterSeconds?: number): string {
-  const saved = "جو کچھ اب تک آیا وہ محفوظ ہے۔";
+  const saved = "Everything that came in so far is saved.";
   if (!resumeAfterSeconds || resumeAfterSeconds <= 0) {
-    return `${saved} باقی لانے کے لیے «نوٹس لائیں» دوبارہ دبا دیں۔`;
+    return `${saved} Press "Bring notes in" again for the rest.`;
   }
   const minutes = Math.ceil(resumeAfterSeconds / 60);
-  const when =
-    resumeAfterSeconds < 90
-      ? `${urduDigits(Math.ceil(resumeAfterSeconds))} سیکنڈ`
-      : `${urduDigits(minutes)} منٹ`;
-  return `${saved} Microsoft نے کچھ دیر رکنے کو کہا ہے — تقریباً ${when} بعد «نوٹس لائیں» دوبارہ دبا دیں۔`;
+  const when = resumeAfterSeconds < 90 ? `${Math.ceil(resumeAfterSeconds)} seconds` : `${minutes} minutes`;
+  return `${saved} Microsoft asked for a short wait — press "Bring notes in" again in about ${when}.`;
 }

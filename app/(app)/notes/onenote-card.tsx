@@ -19,6 +19,7 @@ import {
   onenoteNotebooks,
   type OnenoteStatus,
 } from "@/features/notes/onenote";
+import { openOutsideFrame } from "@/lib/leave-frame";
 import { cn } from "@/lib/utils";
 
 /**
@@ -36,6 +37,9 @@ export function OnenoteCard({ status, said }: { status: OnenoteStatus; said?: st
   const [note, setNote] = useState<string | null>(said ?? null);
   const [bad, setBad] = useState(false);
   const [report, setReport] = useState<string[] | null>(null);
+  // Kept only when the browser refused to go: the person is given the address
+  // to press themselves rather than a button that does nothing.
+  const [signInUrl, setSignInUrl] = useState<string | null>(null);
 
   const fail = (m: string) => {
     setBad(true);
@@ -48,9 +52,16 @@ export function OnenoteCard({ status, said }: { status: OnenoteStatus; said?: st
 
   const connect = () =>
     start(async () => {
+      setSignInUrl(null);
       const r = await onenoteConsentUrl();
       if (r.error || !r.url) return fail(r.error ?? "نہیں کھلا");
-      window.location.href = r.url;
+      // SSA opens each page of the menu inside a frame, and Microsoft's sign in
+      // refuses to be drawn inside one — it would show a blank broken page.
+      // So the WHOLE window goes, and Microsoft sends it back to My Notes.
+      if (!openOutsideFrame(r.url)) {
+        setSignInUrl(r.url);
+        fail("براؤزر نے نیا صفحہ کھلنے نہیں دیا — نیچے دیے لنک پر دبائیں");
+      }
     });
 
   const pick = () =>
@@ -200,6 +211,19 @@ export function OnenoteCard({ status, said }: { status: OnenoteStatus; said?: st
             <CheckCircle2Icon className="mt-0.5 size-4 shrink-0 text-emerald-600" />
           )}
           {note}
+        </p>
+      )}
+
+      {signInUrl && (
+        <p className="mt-2">
+          <a
+            href={signInUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-nastaliq text-sm text-primary underline underline-offset-2"
+          >
+            Microsoft کے صفحے پر جائیں
+          </a>
         </p>
       )}
 

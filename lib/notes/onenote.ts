@@ -280,7 +280,7 @@ export async function resourceBytes(
   deadline = Infinity,
 ): Promise<{ bytes: Uint8Array; contentType: string | null } | { tooBig: number }> {
   if (!url.startsWith(GRAPH) && !url.startsWith("https://graph.microsoft.com/")) {
-    throw new Error("اجنبی پتہ");
+    throw new Error("Unexpected address");
   }
   const res = await ask(url, access, deadline);
   if (!res.ok) {

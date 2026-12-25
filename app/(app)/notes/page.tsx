@@ -37,7 +37,7 @@ export default async function NotesPage({
     <div className="space-y-4">
       <PageHeader
         title="My Notes"
-        description="Sirf aap ke liye — koi aur, admin bhi, ye safhe nahi dekh sakta. Oopar section, daayein safhe."
+        description="Yours alone — nobody else, not even an admin, can see these pages. Sections above, pages on the right."
       />
       <OnenoteCard status={status} said={sp.onenote} />
       <PersonalNotebook sections={sections} pages={pages} />

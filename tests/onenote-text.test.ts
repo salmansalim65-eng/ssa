@@ -26,10 +26,10 @@ describe("a OneNote page as text", () => {
   it("still names what cannot be carried at all", () => {
     const { dropped } = pageText('<p>متن</p><table><tr><td>a</td></tr></table><ink />');
     const note = droppedNote(dropped)!;
-    expect(note).toContain("ہاتھ کی لکھائی");
-    expect(note).toContain("جدول");
+    expect(note).toContain("handwriting");
+    expect(note).toContain("table");
     // pictures and files are no longer "left behind" — they come across
-    expect(note).not.toContain("تصویر");
+    expect(note).not.toContain("picture");
   });
 
   it("turns entities back into characters and tidies blank lines", () => {

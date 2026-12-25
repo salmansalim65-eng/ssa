@@ -151,12 +151,7 @@ export function droppedNote(d: Dropped): string | null {
   // beyond reach is handwriting, which OneNote keeps as ink and not as text,
   // and a table's layout.
   const parts: string[] = [];
-  if (d.ink) parts.push("ہاتھ کی لکھائی (PDF بنا کر خود لگائیں)");
-  if (d.tables) parts.push(`${arabicDigits(d.tables)} جدول (متن آ گیا، خانے نہیں)`);
-  return parts.length ? parts.join("، ") : null;
-}
-
-const AR_DIGITS = ["۰", "۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹"];
-function arabicDigits(n: number) {
-  return String(n).replace(/\d/g, (d) => AR_DIGITS[Number(d)]);
+  if (d.ink) parts.push("handwriting (save it as a PDF and attach it yourself)");
+  if (d.tables) parts.push(`${d.tables} table${d.tables === 1 ? "" : "s"} (the text came, the cells did not)`);
+  return parts.length ? parts.join(", ") : null;
 }

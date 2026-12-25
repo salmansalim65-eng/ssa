@@ -58,7 +58,7 @@ export async function loadPage(pageId: string) {
 export async function addSection(name: string) {
   const { user, core } = await db();
   const title = name.trim();
-  if (!title) return { error: "Naam likhein" };
+  if (!title) return { error: "Please enter a name" };
 
   const { count } = await core
     .from("note_sections")
@@ -79,7 +79,7 @@ export async function addSection(name: string) {
 export async function renameSection(id: string, name: string) {
   const { user, core } = await db();
   const title = name.trim();
-  if (!title) return { error: "Naam likhein" };
+  if (!title) return { error: "Please enter a name" };
   const { error } = await core.from("note_sections").update({ name: title }).eq("user_id", user.id).eq("id", id);
   if (error) return { error: error.message };
   revalidatePath("/notes");
@@ -88,7 +88,7 @@ export async function renameSection(id: string, name: string) {
 
 export async function setSectionColour(id: string, colour: string) {
   const { user, core } = await db();
-  if (!/^#[0-9a-fA-F]{6}$/.test(colour)) return { error: "Rang theek nahi" };
+  if (!/^#[0-9a-fA-F]{6}$/.test(colour)) return { error: "That colour is not valid" };
   const { error } = await core.from("note_sections").update({ colour }).eq("user_id", user.id).eq("id", id);
   if (error) return { error: error.message };
   revalidatePath("/notes");
@@ -106,7 +106,7 @@ export async function deleteSection(id: string) {
 
 export async function addPage(sectionId: string, title: string) {
   const { user, core } = await db();
-  const name = title.trim() || "Naya safha";
+  const name = title.trim() || "New page";
 
   const { count } = await core
     .from("note_pages")
@@ -133,8 +133,8 @@ export async function addPage(sectionId: string, title: string) {
 export async function savePage(id: string, title: string, body: string) {
   const { user, core } = await db();
   const name = title.trim();
-  if (!name) return { error: "Unwan likhein" };
-  if (body.length > 200000) return { error: "Safha bohat lamba hai" };
+  if (!name) return { error: "Please enter a title" };
+  if (body.length > 200000) return { error: "This page is too long" };
   const { error } = await core
     .from("note_pages")
     .update({ title: name, body })

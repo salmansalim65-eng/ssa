@@ -114,11 +114,78 @@ export function isLockedSection(e: unknown): boolean {
   return e.status === 403 && /encrypted section/i.test(e.message);
 }
 
-async function graph<T>(access: string, path: string): Promise<T> {
-  const res = await fetch(`${GRAPH}${path}`, {
-    headers: { Authorization: `Bearer ${access}` },
-    cache: "no-store",
-  });
+/**
+ * How the import paces itself against Microsoft's limit.
+ *
+ * Graph counts requests per user and answers 429 when a notebook is read
+ * faster than it allows. The first real import met that after 59 pages and
+ * 100 files, and threw. So every request now waits a moment after the one
+ * before — slow enough to stay under the limit, fast enough that a notebook
+ * still comes in — and a 429 is WAITED OUT rather than thrown, for as long as
+ * Microsoft's own Retry-After asks, a few times over.
+ */
+const PACE_MS = 120;
+const RETRIES = 4;
+/** The longest we will sit waiting for one 429 before giving the run back. */
+const MAX_WAIT_MS = 60_000;
+
+let lastCall = 0;
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.max(0, ms)));
+
+async function paced(): Promise<void> {
+  const since = Date.now() - lastCall;
+  if (since < PACE_MS) await sleep(PACE_MS - since);
+  lastCall = Date.now();
+}
+
+/**
+ * Thrown when Microsoft asks for a wait longer than this run can give it.
+ *
+ * Not a failure: what has already come in is kept, and the person is told when
+ * to press again. The seconds travel with it so the card can say that in
+ * words, instead of showing somebody a raw 429.
+ */
+export class RateLimited extends Error {
+  readonly retryAfterSeconds: number;
+
+  constructor(seconds: number) {
+    super(`Microsoft asked for ${seconds}s`);
+    this.name = "RateLimited";
+    this.retryAfterSeconds = seconds;
+  }
+}
+
+/** The seconds Microsoft asked for, or a doubling guess when it said nothing. */
+export function retryAfterSeconds(header: string | null, attempt: number): number {
+  const said = Number(header);
+  if (Number.isFinite(said) && said > 0) return Math.min(600, said);
+  return Math.min(60, 5 * 2 ** attempt);
+}
+
+/**
+ * One request to Graph: paced, and waited out when Graph says "too fast".
+ *
+ * `deadline` is when this run must be over. A wait that would run past it is
+ * refused HERE rather than halfway through writing a page, so the caller can
+ * stop cleanly and the person presses again later.
+ */
+async function ask(url: string, access: string, deadline: number): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    await paced();
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${access}` }, cache: "no-store" });
+    if (res.status !== 429 && res.status !== 503) return res;
+    const seconds = retryAfterSeconds(res.headers.get("retry-after"), attempt);
+    const wait = seconds * 1000;
+    if (attempt >= RETRIES || wait > MAX_WAIT_MS || Date.now() + wait > deadline) {
+      throw new RateLimited(seconds);
+    }
+    await sleep(wait);
+  }
+}
+
+async function graph<T>(access: string, path: string, deadline = Infinity): Promise<T> {
+  const res = await ask(path.startsWith("http") ? path : `${GRAPH}${path}`, access, deadline);
   if (!res.ok) {
     const said = await res.text().catch(() => "");
     throw new GraphError(res.status, codeOf(said), said);
@@ -140,30 +207,56 @@ export async function notebooks(access: string): Promise<Notebook[]> {
 }
 
 export type Section = { id: string; displayName: string };
-export async function sectionsOf(access: string, notebookId: string): Promise<Section[]> {
+export async function sectionsOf(
+  access: string,
+  notebookId: string,
+  deadline = Infinity,
+): Promise<Section[]> {
   const r = await graph<List<Section>>(
     access,
     `/me/onenote/notebooks/${encodeURIComponent(notebookId)}/sections?$select=id,displayName&$top=100`,
+    deadline,
   );
   return r.value ?? [];
 }
 
 export type Page = { id: string; title: string; lastModifiedDateTime: string };
-export async function pagesOf(access: string, sectionId: string): Promise<Page[]> {
-  const r = await graph<List<Page>>(
-    access,
+/** A section may hold more pages than one answer carries; stop runaway anyway. */
+const MAX_PAGE_REQUESTS = 40;
+
+/**
+ * Every page of a section, not merely the first hundred.
+ *
+ * Graph answers in portions and points at the next with `@odata.nextLink`.
+ * Asking once and stopping loses everything past the hundredth page SILENTLY
+ * — no error, nothing in the report, and the next run does not know it is
+ * missing either. So the chain is followed to its end.
+ */
+export async function pagesOf(
+  access: string,
+  sectionId: string,
+  deadline = Infinity,
+): Promise<Page[]> {
+  const out: Page[] = [];
+  let next: string | null =
     `/me/onenote/sections/${encodeURIComponent(sectionId)}/pages` +
-      "?$select=id,title,lastModifiedDateTime&$top=100&$orderby=createdDateTime",
-  );
-  return r.value ?? [];
+    "?$select=id,title,lastModifiedDateTime&$top=100&$orderby=createdDateTime";
+
+  for (let i = 0; next && i < MAX_PAGE_REQUESTS; i++) {
+    const r: List<Page> & { "@odata.nextLink"?: string } = await graph<
+      List<Page> & { "@odata.nextLink"?: string }
+    >(access, next, deadline);
+    out.push(...(r.value ?? []));
+    const link = r["@odata.nextLink"];
+    // Only ever Microsoft's own address, never one this answer invented.
+    next = link && link.startsWith("https://graph.microsoft.com/") ? link : null;
+  }
+  return out;
 }
 
 /** A page's own XHTML, exactly as OneNote stores it. */
-export async function pageHtml(access: string, pageId: string): Promise<string> {
-  const res = await fetch(`${GRAPH}/me/onenote/pages/${encodeURIComponent(pageId)}/content`, {
-    headers: { Authorization: `Bearer ${access}` },
-    cache: "no-store",
-  });
+export async function pageHtml(access: string, pageId: string, deadline = Infinity): Promise<string> {
+  const res = await ask(`${GRAPH}/me/onenote/pages/${encodeURIComponent(pageId)}/content`, access, deadline);
   if (!res.ok) {
     const said = await res.text().catch(() => "");
     throw new GraphError(res.status, codeOf(said), said);
@@ -184,11 +277,12 @@ export const MAX_ASSET_BYTES = 25 * 1024 * 1024;
 export async function resourceBytes(
   access: string,
   url: string,
+  deadline = Infinity,
 ): Promise<{ bytes: Uint8Array; contentType: string | null } | { tooBig: number }> {
   if (!url.startsWith(GRAPH) && !url.startsWith("https://graph.microsoft.com/")) {
     throw new Error("اجنبی پتہ");
   }
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${access}` }, cache: "no-store" });
+  const res = await ask(url, access, deadline);
   if (!res.ok) {
     const said = await res.text().catch(() => "");
     throw new GraphError(res.status, codeOf(said), said);

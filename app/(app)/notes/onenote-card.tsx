@@ -20,6 +20,7 @@ import {
   type OnenoteStatus,
 } from "@/features/notes/onenote";
 import { openOutsideFrame } from "@/lib/leave-frame";
+import { resumeNote } from "@/lib/notes/resume-note";
 import { cn } from "@/lib/utils";
 
 /**
@@ -88,11 +89,13 @@ export function OnenoteCard({ status, said }: { status: OnenoteStatus; said?: st
       setLocked(null);
       const r = await importFromOnenote();
       if (r.error) return fail(r.error);
-      ok(
+      const counted =
         `${r.sections} سیکشن — نئے صفحے ${r.created}، تازہ ہوئے ${r.updated}، ` +
-          `پہلے جیسے ${r.unchanged}، آپ کے اپنے ترمیم شدہ چھوڑ دیے ${r.kept}` +
-          (r.files ? `، تصویریں/فائلیں ${r.files}` : ""),
-      );
+        `پہلے جیسے ${r.unchanged}، آپ کے اپنے ترمیم شدہ چھوڑ دیے ${r.kept}` +
+        (r.files ? `، تصویریں/فائلیں ${r.files}` : "");
+      // A pause is not a failure, so it is not shown as one: what came in is
+      // counted as usual, and under it, what to do next.
+      ok(r.paused ? `${counted} — ابھی رکا ہے۔ ${resumeNote(r.resumeAfterSeconds)}` : counted);
       setLocked(r.locked.length ? r.locked : null);
       setReport(r.left.length ? r.left : null);
       router.refresh();

@@ -14,6 +14,13 @@ import { PersonalNotebook } from "./notebook";
  */
 export const metadata = { title: "My Notes" };
 export const dynamic = "force-dynamic";
+/**
+ * The import runs as a server action of this page, and a notebook of hundreds
+ * of pictures takes minutes. Without this the platform cuts the run off after
+ * its default few seconds, in the middle of a page; the import keeps its own
+ * budget well inside this, so the stop is always its own and always clean.
+ */
+export const maxDuration = 300;
 
 export default async function NotesPage({
   searchParams,

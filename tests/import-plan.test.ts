@@ -50,6 +50,22 @@ describe("what an import does to each page", () => {
     expect(planPages([byHand], [page("a", "2026-12-20T10:00:00Z")])[0].verb).toBe("update");
   });
 
+  it("finishes a page that was cut off before its pictures came", () => {
+    const cutOff = here({ sourceId: "a", body: "", importedBody: "", looksUnfinished: true });
+    // OneNote has not changed it since, so the old rule called it "unchanged"
+    expect(planPages([cutOff], [page("a")])[0]).toMatchObject({ verb: "update", id: "id-a" });
+  });
+
+  it("leaves a cut-off page alone once the person has edited it here", () => {
+    const edited = here({ sourceId: "a", body: "my own note", importedBody: "", looksUnfinished: true });
+    expect(planPages([edited], [page("a")])[0].verb).toBe("kept");
+  });
+
+  it("treats a page the last run never stamped as unfinished", () => {
+    const half = here({ sourceId: "a", changedAt: null });
+    expect(planPages([half], [page("a")])[0].verb).toBe("update");
+  });
+
   it("counts what it is about to do", () => {
     const decisions = planPages(
       [here({ sourceId: "a" }), here({ sourceId: "b", body: "edited", importedBody: "as imported" })],

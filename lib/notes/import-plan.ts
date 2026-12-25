@@ -23,8 +23,19 @@ export type Existing = {
   body: string;
   /** The text as it was imported, or null for a page written here by hand. */
   importedBody: string | null;
-  /** What OneNote said when it was last taken. */
+  /** What OneNote said when it was last taken — written only once the page is
+   *  FULLY in, pictures and all. Null means the last run did not finish it. */
   changedAt: string | null;
+  /**
+   * A page that came in with neither text nor a single file.
+   *
+   * It may be an empty page in OneNote, or it may be a page whose pictures
+   * never arrived because the run stopped between writing the words and
+   * fetching them. The two cannot be told apart from here, so it is looked at
+   * again: if OneNote really has nothing, nothing changes and the cost is one
+   * request; if it has pictures, they finally come.
+   */
+  looksUnfinished?: boolean;
 };
 
 export type Incoming = {
@@ -49,6 +60,7 @@ export function planPages(existing: readonly Existing[], incoming: readonly Inco
     if (was.importedBody !== null && was.body !== was.importedBody) {
       return { verb: "kept", page, id: was.id };
     }
+    if (was.looksUnfinished) return { verb: "update", page, id: was.id };
     if (was.changedAt && was.changedAt === page.changedAt) {
       return { verb: "unchanged", page, id: was.id };
     }

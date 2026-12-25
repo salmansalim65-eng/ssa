@@ -14,6 +14,7 @@ import {
   notebooks as graphNotebooks,
   pageHtml,
   pagesOf,
+  RateLimited,
   isLockedSection,
   refreshAccess,
   resourceBytes,
@@ -35,6 +36,18 @@ import { planPages, tally, type Existing, type Incoming } from "@/lib/notes/impo
 
 const STATE_COOKIE = "ssa_onenote_state";
 const SOURCE = "onenote";
+
+/**
+ * How long one press of the button may work for.
+ *
+ * A notebook of hundreds of pages and pictures cannot come in under one
+ * request, and Microsoft's own limit makes that certain. So the run is given a
+ * budget and stops CLEANLY when it is spent: everything fetched so far is
+ * already written, and the next press carries on from there. It is short of
+ * the function's own ceiling, so the stop is ours and not the platform killing
+ * the run in the middle of a page.
+ */
+const BUDGET_MS = 230_000;
 
 async function ctx() {
   const user = await requireUser();
@@ -223,6 +236,7 @@ async function storeAssets(
   access: string,
   assets: readonly Asset[],
   tooBig: string[],
+  deadline: number,
 ): Promise<number> {
   if (assets.length === 0) return 0;
 
@@ -238,7 +252,7 @@ async function storeAssets(
   let stored = 0;
   for (const asset of assets) {
     if (already.has(asset.resourceId)) continue;
-    const got = await resourceBytes(access, asset.url);
+    const got = await resourceBytes(access, asset.url, deadline);
     if ("tooBig" in got) {
       tooBig.push(`${asset.name} — ${Math.round(got.tooBig / (1024 * 1024))} MB، بہت بڑی`);
       continue;
@@ -283,6 +297,10 @@ export type ImportReport = {
   kept: number;
   /** Pictures and clipped files stored under their pages. */
   files: number;
+  /** True when the run stopped on purpose, with work still to do. */
+  paused: boolean;
+  /** Roughly how long to wait before pressing again, when Microsoft asked. */
+  resumeAfterSeconds?: number;
   /** Sections the person has locked with a password in OneNote. */
   locked: string[];
   /** What could not be carried across, said per page that had any. */
@@ -296,7 +314,10 @@ export type ImportReport = {
  * person's own rows, and only ever leaves a page it did not bring itself.
  */
 export async function importFromOnenote(): Promise<ImportReport> {
-  const empty: ImportReport = { sections: 0, created: 0, updated: 0, unchanged: 0, kept: 0, files: 0, locked: [], left: [] };
+  const empty: ImportReport = {
+    sections: 0, created: 0, updated: 0, unchanged: 0, kept: 0, files: 0,
+    paused: false, locked: [], left: [],
+  };
   const { user, core } = await ctx();
   const storage = (await createClient()).storage;
 
@@ -312,8 +333,12 @@ export async function importFromOnenote(): Promise<ImportReport> {
   if (!access) return { ...empty, error: tokenErr };
 
   const report: ImportReport = { ...empty, locked: [], left: [] };
+  const deadline = Date.now() + BUDGET_MS;
+  /** Thrown to climb out of the loops when the run is over for now. */
+  class Pause extends Error {}
+
   try {
-    const sections = await sectionsOf(access, notebookId);
+    const sections = await sectionsOf(access, notebookId, deadline);
 
     // Where the imported sections already are, so the same OneNote section
     // lands in the same tab rather than making a new one each time.
@@ -336,9 +361,10 @@ export async function importFromOnenote(): Promise<ImportReport> {
       // has locked with a password cannot be read at all, and a tab made for
       // one would sit in My Notes for ever, empty, pretending its notes had
       // arrived. Reading first means a locked section leaves nothing behind.
+      if (Date.now() > deadline) throw new Pause();
       let pages;
       try {
-        pages = await pagesOf(access, section.id);
+        pages = await pagesOf(access, section.id, deadline);
       } catch (e) {
         // Locked in OneNote: that section stays there, and the rest of the
         // notebook still comes in. Anything else is a real failure and stops
@@ -400,18 +426,37 @@ export async function importFromOnenote(): Promise<ImportReport> {
         .eq("user_id", user.id)
         .eq("section_id", sectionId)
         .eq("source", SOURCE);
-      const existing: Existing[] = ((hereRows ?? []) as {
+      const rows = (hereRows ?? []) as {
         id: string;
         source_id: string;
         body: string;
         imported_body: string | null;
         source_changed_at: string | null;
-      }[]).map((r) => ({
+      }[];
+
+      // Which of them already carry a picture or a file. A page with neither
+      // those NOR any words is looked at again: it may be one whose pictures
+      // never arrived because an earlier run stopped between the two.
+      const withFiles = new Set<string>();
+      if (rows.length > 0) {
+        const { data: fileRows } = await core
+          .from("note_files")
+          .select("page_id")
+          .eq("user_id", user.id)
+          .in(
+            "page_id",
+            rows.map((r) => r.id),
+          );
+        for (const f of (fileRows ?? []) as { page_id: string }[]) withFiles.add(f.page_id);
+      }
+
+      const existing: Existing[] = rows.map((r) => ({
         id: r.id,
         sourceId: r.source_id,
         body: r.body,
         importedBody: r.imported_body,
         changedAt: r.source_changed_at,
+        looksUnfinished: (r.body ?? "").trim() === "" && !withFiles.has(r.id),
       }));
 
       const decisions = planPages(existing, incoming);
@@ -419,7 +464,8 @@ export async function importFromOnenote(): Promise<ImportReport> {
 
       for (const d of decisions) {
         if (d.verb === "unchanged" || d.verb === "kept") continue;
-        const html = await pageHtml(access, d.page.sourceId);
+        if (Date.now() > deadline) throw new Pause();
+        const html = await pageHtml(access, d.page.sourceId, deadline);
         const { text, dropped, assets } = pageText(html);
         const note = droppedNote(dropped);
         if (note) report.left.push(`${d.page.title} — ${note}`);
@@ -435,7 +481,10 @@ export async function importFromOnenote(): Promise<ImportReport> {
             imported_at: now,
             source: SOURCE,
             source_id: d.page.sourceId,
-            source_changed_at: d.page.changedAt,
+            // Stamped only once the pictures are in too (below). Until then
+            // the page is openly unfinished, so a run that stops here is
+            // picked up by the next one instead of being called "unchanged".
+            source_changed_at: null,
             position: position++,
           });
           if (error) throw new Error(error.message);
@@ -455,7 +504,7 @@ export async function importFromOnenote(): Promise<ImportReport> {
               body: text,
               imported_body: text,
               imported_at: now,
-              source_changed_at: d.page.changedAt,
+              source_changed_at: null,
             })
             .eq("id", d.id)
             .eq("user_id", user.id);
@@ -472,8 +521,18 @@ export async function importFromOnenote(): Promise<ImportReport> {
             access,
             assets,
             tooBig,
+            deadline,
           );
           for (const line of tooBig) report.left.push(`${d.page.title} — ${line}`);
+
+          // Everything of this page is now in — words, pictures, files — so
+          // only now is it stamped as done. A run that stopped before this
+          // line leaves the page unstamped, and the next run finishes it.
+          await core
+            .from("note_pages")
+            .update({ source_changed_at: d.page.changedAt })
+            .eq("id", writtenPageId)
+            .eq("user_id", user.id);
         }
       }
 
@@ -492,6 +551,18 @@ export async function importFromOnenote(): Promise<ImportReport> {
     revalidatePath("/notes");
     return report;
   } catch (e) {
+    // A pause is not a failure. Everything fetched is already written, so the
+    // run is handed back with what it got and the person presses again.
+    if (e instanceof Pause || e instanceof RateLimited) {
+      report.paused = true;
+      if (e instanceof RateLimited) report.resumeAfterSeconds = e.retryAfterSeconds;
+      await core
+        .from("note_onenote")
+        .update({ last_import_at: new Date().toISOString(), last_error: null })
+        .eq("user_id", user.id);
+      revalidatePath("/notes");
+      return report;
+    }
     const message = (e as Error).message;
     await core.from("note_onenote").update({ last_error: message.slice(0, 500) }).eq("user_id", user.id);
     return { ...report, error: message };

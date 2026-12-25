@@ -37,6 +37,7 @@ export function OnenoteCard({ status, said }: { status: OnenoteStatus; said?: st
   const [note, setNote] = useState<string | null>(said ?? null);
   const [bad, setBad] = useState(false);
   const [report, setReport] = useState<string[] | null>(null);
+  const [locked, setLocked] = useState<string[] | null>(null);
   // Kept only when the browser refused to go: the person is given the address
   // to press themselves rather than a button that does nothing.
   const [signInUrl, setSignInUrl] = useState<string | null>(null);
@@ -84,12 +85,15 @@ export function OnenoteCard({ status, said }: { status: OnenoteStatus; said?: st
   const bring = () =>
     start(async () => {
       setReport(null);
+      setLocked(null);
       const r = await importFromOnenote();
       if (r.error) return fail(r.error);
       ok(
         `${r.sections} سیکشن — نئے صفحے ${r.created}، تازہ ہوئے ${r.updated}، ` +
-          `پہلے جیسے ${r.unchanged}، آپ کے اپنے ترمیم شدہ چھوڑ دیے ${r.kept}`,
+          `پہلے جیسے ${r.unchanged}، آپ کے اپنے ترمیم شدہ چھوڑ دیے ${r.kept}` +
+          (r.files ? `، تصویریں/فائلیں ${r.files}` : ""),
       );
+      setLocked(r.locked.length ? r.locked : null);
       setReport(r.left.length ? r.left : null);
       router.refresh();
     });
@@ -212,6 +216,23 @@ export function OnenoteCard({ status, said }: { status: OnenoteStatus; said?: st
           )}
           {note}
         </p>
+      )}
+
+      {/* Sections the person locked with a password in OneNote. They are not a
+          failure and not a thing to fix here: OneNote will not open them for
+          anybody, so they simply stay where they are — said plainly, so nobody
+          wonders later where those notes went. */}
+      {locked && (
+        <div className="mt-2 rounded-md border bg-muted/50 px-3 py-2">
+          <p className="font-nastaliq text-xs font-semibold">
+            یہ سیکشن OneNote میں پاس ورڈ سے بند ہیں، اس لیے نہیں آئے — یہ وہیں رہیں گے:
+          </p>
+          <ul className="font-nastaliq mt-1 space-y-0.5 text-xs text-muted-foreground">
+            {locked.map((l, i) => (
+              <li key={i}>{l}</li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {signInUrl && (

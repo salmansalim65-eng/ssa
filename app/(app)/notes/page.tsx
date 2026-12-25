@@ -1,5 +1,7 @@
 import { PageHeader } from "@/components/ui/page-header";
 import { loadNotebook } from "@/features/notes/actions";
+import { onenoteStatus } from "@/features/notes/onenote";
+import { OnenoteCard } from "./onenote-card";
 import { PersonalNotebook } from "./notebook";
 
 /**
@@ -13,8 +15,16 @@ import { PersonalNotebook } from "./notebook";
 export const metadata = { title: "My Notes" };
 export const dynamic = "force-dynamic";
 
-export default async function NotesPage() {
-  const { sections, pages } = await loadNotebook();
+export default async function NotesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ onenote?: string }>;
+}) {
+  const [{ sections, pages }, status, sp] = await Promise.all([
+    loadNotebook(),
+    onenoteStatus(),
+    searchParams,
+  ]);
 
   return (
     <div className="space-y-4">
@@ -22,6 +32,7 @@ export default async function NotesPage() {
         title="My Notes"
         description="Sirf aap ke liye — koi aur, admin bhi, ye safhe nahi dekh sakta. Oopar section, daayein safhe."
       />
+      <OnenoteCard status={status} said={sp.onenote} />
       <PersonalNotebook sections={sections} pages={pages} />
     </div>
   );

@@ -26,6 +26,7 @@ import {
   type Section,
 } from "@/features/notes/actions";
 import { cn } from "@/lib/utils";
+import { PageFiles } from "./page-files";
 
 /*
  * A personal notebook, in the shape a notebook has: the tabs across the top,
@@ -392,9 +393,12 @@ function PageEditor({ id, onGone }: { id: string; onGone: () => void }) {
         value={body}
         onChange={(e) => { setBody(e.target.value); setSaved(null); }}
         placeholder="Yahan likhein — ya apni purani notebook se copy kar ke paste kar dein."
-        className="min-h-[60vh] flex-1 resize-y rounded-lg border bg-background p-3 text-sm leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+        className="min-h-[50vh] flex-1 resize-y rounded-lg border bg-background p-3 text-sm leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
         dir="auto"
       />
+
+      {/* Under the words, what the page carries with them. */}
+      <PageFiles key={id} pageId={id} />
     </div>
   );
 }

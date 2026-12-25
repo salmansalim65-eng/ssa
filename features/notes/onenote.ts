@@ -15,11 +15,13 @@ import {
   pageHtml,
   pagesOf,
   refreshAccess,
+  resourceBytes,
   sectionsOf,
   whoAmI,
   type Notebook,
 } from "@/lib/notes/onenote";
-import { droppedNote, pageText } from "@/lib/notes/onenote-text";
+import { droppedNote, pageText, type Asset } from "@/lib/notes/onenote-text";
+import { BUCKET } from "@/lib/notes/file-store";
 import { planPages, tally, type Existing, type Incoming } from "@/lib/notes/import-plan";
 
 /*
@@ -204,6 +206,70 @@ export async function chooseNotebook(id: string, name: string): Promise<{ error?
   return {};
 }
 
+/**
+ * Bring one page's pictures and clipped files across.
+ *
+ * Each is fetched with the person's own token and put in their own folder in
+ * private storage. A resource already stored is not stored again: the same
+ * page imported twice does not grow a second copy of its passport scan.
+ * Anything too big is skipped and SAID, not silently dropped.
+ */
+async function storeAssets(
+  core: Awaited<ReturnType<typeof ctx>>["core"],
+  storage: Awaited<ReturnType<typeof createClient>>["storage"],
+  userId: string,
+  pageId: string,
+  access: string,
+  assets: readonly Asset[],
+  tooBig: string[],
+): Promise<number> {
+  if (assets.length === 0) return 0;
+
+  const { data: have } = await core
+    .from("note_files")
+    .select("source_id")
+    .eq("user_id", userId)
+    .eq("page_id", pageId)
+    .eq("source", SOURCE);
+  const already = new Set(((have ?? []) as { source_id: string | null }[]).map((r) => r.source_id));
+
+  let position = already.size;
+  let stored = 0;
+  for (const asset of assets) {
+    if (already.has(asset.resourceId)) continue;
+    const got = await resourceBytes(access, asset.url);
+    if ("tooBig" in got) {
+      tooBig.push(`${asset.name} — ${Math.round(got.tooBig / (1024 * 1024))} MB، بہت بڑی`);
+      continue;
+    }
+    const safe = asset.name.replace(/[^\w.\- ]+/g, "_").slice(0, 120) || "file";
+    const path = `${userId}/${pageId}/${asset.resourceId.replace(/[^\w-]+/g, "")}-${safe}`;
+    const type = got.contentType || asset.contentType || "application/octet-stream";
+    const { error: upErr } = await storage
+      .from(BUCKET)
+      .upload(path, got.bytes, { contentType: type, upsert: true });
+    if (upErr) throw new Error(upErr.message);
+    const { error } = await core.from("note_files").insert({
+      page_id: pageId,
+      user_id: userId,
+      path,
+      name: asset.name.slice(0, 300),
+      content_type: type,
+      size_bytes: got.bytes.byteLength,
+      kind: asset.kind,
+      source: SOURCE,
+      source_id: asset.resourceId,
+      position: position++,
+    });
+    if (error) {
+      await storage.from(BUCKET).remove([path]);
+      throw new Error(error.message);
+    }
+    stored += 1;
+  }
+  return stored;
+}
+
 export type ImportReport = {
   error?: string;
   sections: number;
@@ -211,7 +277,9 @@ export type ImportReport = {
   updated: number;
   unchanged: number;
   kept: number;
-  /** What could not be carried across, counted per page that had any. */
+  /** Pictures and clipped files stored under their pages. */
+  files: number;
+  /** What could not be carried across, said per page that had any. */
   left: string[];
 };
 
@@ -222,8 +290,9 @@ export type ImportReport = {
  * person's own rows, and only ever leaves a page it did not bring itself.
  */
 export async function importFromOnenote(): Promise<ImportReport> {
-  const empty: ImportReport = { sections: 0, created: 0, updated: 0, unchanged: 0, kept: 0, left: [] };
+  const empty: ImportReport = { sections: 0, created: 0, updated: 0, unchanged: 0, kept: 0, files: 0, left: [] };
   const { user, core } = await ctx();
+  const storage = (await createClient()).storage;
 
   const { data: conn } = await core
     .from("note_onenote")
@@ -308,10 +377,11 @@ export async function importFromOnenote(): Promise<ImportReport> {
       for (const d of decisions) {
         if (d.verb === "unchanged" || d.verb === "kept") continue;
         const html = await pageHtml(access, d.page.sourceId);
-        const { text, dropped } = pageText(html);
+        const { text, dropped, assets } = pageText(html);
         const note = droppedNote(dropped);
         if (note) report.left.push(`${d.page.title} — ${note}`);
         const now = new Date().toISOString();
+        let writtenPageId = d.verb === "create" ? "" : d.id;
         if (d.verb === "create") {
           const { error } = await core.from("note_pages").insert({
             user_id: user.id,
@@ -326,6 +396,14 @@ export async function importFromOnenote(): Promise<ImportReport> {
             position: position++,
           });
           if (error) throw new Error(error.message);
+          const { data: made } = await core
+            .from("note_pages")
+            .select("id")
+            .eq("user_id", user.id)
+            .eq("source", SOURCE)
+            .eq("source_id", d.page.sourceId)
+            .maybeSingle();
+          writtenPageId = (made as { id: string } | null)?.id ?? "";
         } else {
           const { error } = await core
             .from("note_pages")
@@ -339,6 +417,20 @@ export async function importFromOnenote(): Promise<ImportReport> {
             .eq("id", d.id)
             .eq("user_id", user.id);
           if (error) throw new Error(error.message);
+        }
+
+        if (writtenPageId) {
+          const tooBig: string[] = [];
+          report.files += await storeAssets(
+            core,
+            storage,
+            user.id,
+            writtenPageId,
+            access,
+            assets,
+            tooBig,
+          );
+          for (const line of tooBig) report.left.push(`${d.page.title} — ${line}`);
         }
       }
 

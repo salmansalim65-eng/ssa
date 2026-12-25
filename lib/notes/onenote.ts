@@ -123,3 +123,29 @@ export async function pageHtml(access: string, pageId: string): Promise<string> 
   if (!res.ok) throw new Error(`Microsoft Graph ${res.status}`);
   return await res.text();
 }
+
+/** The most a single picture or clipped file may be, in bytes. */
+export const MAX_ASSET_BYTES = 25 * 1024 * 1024;
+
+/**
+ * The bytes of one picture or clipped file.
+ *
+ * Fetched on the server with the person's own token: the address OneNote
+ * gives is not public, and putting it on a page would both break when the
+ * token expired and hand the address to anyone who looked.
+ */
+export async function resourceBytes(
+  access: string,
+  url: string,
+): Promise<{ bytes: Uint8Array; contentType: string | null } | { tooBig: number }> {
+  if (!url.startsWith(GRAPH) && !url.startsWith("https://graph.microsoft.com/")) {
+    throw new Error("اجنبی پتہ");
+  }
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${access}` }, cache: "no-store" });
+  if (!res.ok) throw new Error(`Microsoft Graph ${res.status}`);
+  const said = Number(res.headers.get("content-length") ?? 0);
+  if (said > MAX_ASSET_BYTES) return { tooBig: said };
+  const buf = new Uint8Array(await res.arrayBuffer());
+  if (buf.byteLength > MAX_ASSET_BYTES) return { tooBig: buf.byteLength };
+  return { bytes: buf, contentType: res.headers.get("content-type") };
+}

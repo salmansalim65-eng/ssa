@@ -14,6 +14,7 @@ import {
   notebooks as graphNotebooks,
   pageHtml,
   pagesOf,
+  isLockedSection,
   refreshAccess,
   resourceBytes,
   sectionsOf,
@@ -279,6 +280,8 @@ export type ImportReport = {
   kept: number;
   /** Pictures and clipped files stored under their pages. */
   files: number;
+  /** Sections the person has locked with a password in OneNote. */
+  locked: string[];
   /** What could not be carried across, said per page that had any. */
   left: string[];
 };
@@ -290,7 +293,7 @@ export type ImportReport = {
  * person's own rows, and only ever leaves a page it did not bring itself.
  */
 export async function importFromOnenote(): Promise<ImportReport> {
-  const empty: ImportReport = { sections: 0, created: 0, updated: 0, unchanged: 0, kept: 0, files: 0, left: [] };
+  const empty: ImportReport = { sections: 0, created: 0, updated: 0, unchanged: 0, kept: 0, files: 0, locked: [], left: [] };
   const { user, core } = await ctx();
   const storage = (await createClient()).storage;
 
@@ -305,10 +308,9 @@ export async function importFromOnenote(): Promise<ImportReport> {
   const { access, error: tokenErr } = await accessFor();
   if (!access) return { ...empty, error: tokenErr };
 
-  const report: ImportReport = { ...empty, left: [] };
+  const report: ImportReport = { ...empty, locked: [], left: [] };
   try {
     const sections = await sectionsOf(access, notebookId);
-    report.sections = sections.length;
 
     // Where the imported sections already are, so the same OneNote section
     // lands in the same tab rather than making a new one each time.
@@ -327,6 +329,45 @@ export async function importFromOnenote(): Promise<ImportReport> {
     let nextPosition = count ?? 0;
 
     for (const section of sections) {
+      // The section is READ before a tab is made for it. A section the person
+      // has locked with a password cannot be read at all, and a tab made for
+      // one would sit in My Notes for ever, empty, pretending its notes had
+      // arrived. Reading first means a locked section leaves nothing behind.
+      let pages;
+      try {
+        pages = await pagesOf(access, section.id);
+      } catch (e) {
+        // Locked in OneNote: that section stays there, and the rest of the
+        // notebook still comes in. Anything else is a real failure and stops
+        // the import, because carrying on past one would quietly lose notes.
+        if (isLockedSection(e)) {
+          report.locked.push(section.displayName || "(بے نام سیکشن)");
+          // An earlier run made a tab for this section before it tried to read
+          // it, and then stopped. That tab has nothing in it and never can
+          // have, so it is taken away rather than left looking like notes that
+          // arrived. Only ever an EMPTY tab this import itself made.
+          const stale = bySource.get(section.id);
+          if (stale) {
+            const { count: has } = await core
+              .from("note_pages")
+              .select("id", { count: "exact", head: true })
+              .eq("user_id", user.id)
+              .eq("section_id", stale);
+            if ((has ?? 0) === 0) {
+              await core
+                .from("note_sections")
+                .delete()
+                .eq("user_id", user.id)
+                .eq("id", stale)
+                .eq("source", SOURCE);
+              bySource.delete(section.id);
+            }
+          }
+          continue;
+        }
+        throw e;
+      }
+
       let sectionId = bySource.get(section.id);
       if (!sectionId) {
         const { data, error } = await core
@@ -344,7 +385,6 @@ export async function importFromOnenote(): Promise<ImportReport> {
         sectionId = data.id as string;
       }
 
-      const pages = await pagesOf(access, section.id);
       const incoming: Incoming[] = pages.map((p) => ({
         sourceId: p.id,
         title: (p.title || "Untitled").slice(0, 300),
@@ -434,6 +474,7 @@ export async function importFromOnenote(): Promise<ImportReport> {
         }
       }
 
+      report.sections += 1;
       const t = tally(decisions);
       report.created += t.created;
       report.updated += t.updated;

@@ -70,6 +70,50 @@ export function refreshAccess(refresh: string) {
   return token({ grant_type: "refresh_token", refresh_token: refresh });
 }
 
+/**
+ * What Graph said when it refused, kept rather than flattened into a sentence.
+ *
+ * Some refusals are the end of the import and some are one section's own
+ * business — a section locked with a password is the second kind. Telling them
+ * apart needs the status and Graph's own code, so they travel with the error
+ * instead of being lost in a message nobody can match on.
+ */
+export class GraphError extends Error {
+  readonly status: number;
+  readonly code: string | null;
+
+  constructor(status: number, code: string | null, said: string) {
+    super(`Microsoft Graph ${status}${said ? ` — ${said.slice(0, 200)}` : ""}`);
+    this.name = "GraphError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/** Graph's own error code, when it sent one. */
+function codeOf(said: string): string | null {
+  try {
+    const body = JSON.parse(said) as { error?: { code?: string } };
+    return body.error?.code ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Is this a section the person has locked with a password in OneNote?
+ *
+ * OneNote keeps such a section encrypted, and Graph will not open it for
+ * anybody — not for a password, not for a different permission. It is not a
+ * fault to retry and not a reason to abandon the rest of the notebook: the
+ * section simply stays in OneNote, and the import says so.
+ */
+export function isLockedSection(e: unknown): boolean {
+  if (!(e instanceof GraphError)) return false;
+  if (e.code === "20185") return true;
+  return e.status === 403 && /encrypted section/i.test(e.message);
+}
+
 async function graph<T>(access: string, path: string): Promise<T> {
   const res = await fetch(`${GRAPH}${path}`, {
     headers: { Authorization: `Bearer ${access}` },
@@ -77,7 +121,7 @@ async function graph<T>(access: string, path: string): Promise<T> {
   });
   if (!res.ok) {
     const said = await res.text().catch(() => "");
-    throw new Error(`Microsoft Graph ${res.status}${said ? ` — ${said.slice(0, 200)}` : ""}`);
+    throw new GraphError(res.status, codeOf(said), said);
   }
   return (await res.json()) as T;
 }
@@ -120,7 +164,10 @@ export async function pageHtml(access: string, pageId: string): Promise<string> 
     headers: { Authorization: `Bearer ${access}` },
     cache: "no-store",
   });
-  if (!res.ok) throw new Error(`Microsoft Graph ${res.status}`);
+  if (!res.ok) {
+    const said = await res.text().catch(() => "");
+    throw new GraphError(res.status, codeOf(said), said);
+  }
   return await res.text();
 }
 
@@ -142,7 +189,10 @@ export async function resourceBytes(
     throw new Error("اجنبی پتہ");
   }
   const res = await fetch(url, { headers: { Authorization: `Bearer ${access}` }, cache: "no-store" });
-  if (!res.ok) throw new Error(`Microsoft Graph ${res.status}`);
+  if (!res.ok) {
+    const said = await res.text().catch(() => "");
+    throw new GraphError(res.status, codeOf(said), said);
+  }
   const said = Number(res.headers.get("content-length") ?? 0);
   if (said > MAX_ASSET_BYTES) return { tooBig: said };
   const buf = new Uint8Array(await res.arrayBuffer());

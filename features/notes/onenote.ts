@@ -262,6 +262,9 @@ async function storeAssets(
       source_id: asset.resourceId,
       position: position++,
     });
+    // Another run of the import has just stored this same file on this same
+    // page. Its row points at this very path, so the bytes must stay.
+    if (error?.code === "23505") continue;
     if (error) {
       await storage.from(BUCKET).remove([path]);
       throw new Error(error.message);

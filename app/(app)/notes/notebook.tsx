@@ -75,6 +75,31 @@ export function PersonalNotebook({ sections, pages }: { sections: Section[]; pag
           borderColour={colour}
           topics={
             <div className="space-y-2 p-3">
+              {/* Which section is open, and the way to throw it away.
+                  Deleting one used to live inside a panel that opens on a
+                  DOUBLE TAP on its tab — findable if you already know, and on
+                  a phone not findable at all. It is here now, beside the
+                  section's own name, where somebody looking for it will look.
+                  The double-tap panel keeps it too, with renaming and colour. */}
+              {section && (
+                <div className="flex items-center gap-2 border-b pb-2">
+                  <span
+                    aria-hidden
+                    className="size-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: section.colour }}
+                  />
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium" dir="auto" title={section.name}>
+                    {section.name}
+                  </span>
+                  <DeleteSectionButton
+                    section={section}
+                    onGone={() => {
+                      setSectionId("");
+                      setPageId(null);
+                    }}
+                  />
+                </div>
+              )}
               {section && <NewPageForm sectionId={section.id} onMade={setPageId} />}
               <div className="relative">
                 <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -117,6 +142,41 @@ export function PersonalNotebook({ sections, pages }: { sections: Section[]; pag
         />
       )}
     </div>
+  );
+}
+
+/**
+ * Throw away the open section, and everything in it.
+ *
+ * The same question as the panel on the tab asks, word for word, because it
+ * is the same deed and a different wording would make it look like a
+ * different, smaller one. It is a real button with room for a thumb, not an
+ * icon hidden behind a gesture.
+ */
+function DeleteSectionButton({ section, onGone }: { section: Section; onGone: () => void }) {
+  const [busy, start] = useTransition();
+
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={() => {
+        if (!confirm(`"${section.name}" aur is ke saare safhe mit jayenge. Yaqeen hai?`)) return;
+        start(async () => {
+          const r = await deleteSection(section.id);
+          if (r && "error" in r && r.error) {
+            alert(r.error);
+            return;
+          }
+          onGone();
+        });
+      }}
+      className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-destructive/40 px-2.5 text-xs text-destructive hover:bg-destructive/10 disabled:opacity-60"
+      title="Section aur is ke saare safhe mitayein"
+    >
+      {busy ? <Loader2Icon className="size-3.5 animate-spin" /> : <Trash2Icon className="size-3.5" />}
+      Section mitayein
+    </button>
   );
 }
 

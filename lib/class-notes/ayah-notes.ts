@@ -16,6 +16,7 @@ export type NoteRow = {
   kind: string;
   body: string;
   needs_verification?: boolean | null;
+  source_label?: string | null;
   topic?: { title: string } | null;
 };
 
@@ -32,6 +33,7 @@ export function groupNotesByAyah(
     list.push({
       kind: String(row.kind),
       body: String(row.body),
+      sourceLabel: row.source_label?.trim() || undefined,
       from: row.topic?.title ?? undefined,
       needsVerification: Boolean(row.needs_verification),
     });

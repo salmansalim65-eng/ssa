@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { hasPermission } from "@/lib/auth/permissions";
 import { importedTajPages, loadTajPage } from "@/features/class-notes/mushaf-actions";
 import { TAJ_FIRST_PAGE, TAJ_LABEL, TAJ_LAST_PAGE } from "@/lib/class-notes/taj-edition";
+import { mushafBackHref } from "@/lib/class-notes/back-href";
 import { MushafReader } from "../../mushaf-reader";
 
 /**
@@ -24,8 +25,17 @@ function arabicDigits(n: number) {
   return String(n).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
 }
 
-export default async function TajMushafPage({ params }: { params: Promise<{ page: string }> }) {
+export default async function TajMushafPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ page: string }>;
+  searchParams: Promise<{ ayah?: string; class?: string }>;
+}) {
   const { page } = await params;
+  // A page can be linked at the ayah it is about — /…/255?ayah=17:1 opens with
+  // that ayah lit on both sides, instead of opening cold and being hunted for.
+  const { ayah, class: fromClass } = await searchParams;
   if (!(await hasPermission("class_notes", "view"))) redirect("/class-notes");
 
   const n = Number(page);
@@ -58,7 +68,11 @@ export default async function TajMushafPage({ params }: { params: Promise<{ page
       <PageHeader
         eyebrow={`Class Notes · TAFSEER · ${TAJ_LABEL}`}
         title={`${data.surahLabel} | صفحہ ${arabicDigits(n)} | ${range}`}
-        backHref="/class-notes/mushaf/taj"
+        // Back goes where the page was opened from: the class whose lesson
+        // it belongs to, with that class's tab chosen. Opened from the list of
+        // imported pages instead, it goes back to that list, which keeps its
+        // own way in.
+        backHref={mushafBackHref(fromClass)}
         description="دائیں مصحف میں آیت پر کلک کریں — وہی آیت دونوں طرف سبز ہو گی اور اس کا ترجمہ اوپر کھلے گا۔"
         actions={
           <span className="flex items-center gap-2 text-sm">
@@ -87,6 +101,7 @@ export default async function TajMushafPage({ params }: { params: Promise<{ page
         imageHeight={data.height}
         cropTop={data.cropTop}
         cropBottom={data.cropBottom}
+        initialAyah={ayah && /^\d{1,3}:\d{1,3}$/.test(ayah) ? ayah : null}
       />
 
       <p className="text-xs text-muted-foreground" dir="rtl">

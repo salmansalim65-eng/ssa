@@ -3,6 +3,7 @@ import { BookOpenIcon, PlugIcon, SearchIcon, XIcon } from "lucide-react";
 
 import { formatDate } from "@/lib/format";
 import { isTafsir } from "@/lib/class-notes/tafsir";
+import { isSurahSummary } from "@/lib/class-notes/tafsir-source";
 import { cn } from "@/lib/utils";
 import { AddTopicForm, ClassEditor, type ClassData } from "./[id]/class-editor";
 import { NewClassDialog } from "./new-class-dialog";
@@ -66,6 +67,11 @@ export function NotebookView({
   const tabIndex = Math.max(0, pages.findIndex((p) => p.id === selectedId));
   const colour = TAB_COLOURS[tabIndex % TAB_COLOURS.length];
   const topics = selected?.topics ?? [];
+  // The sūra's summary is not one of its pages and does not belong in the run
+  // of numbered ones: it is where you start, so it is listed on its own above
+  // them. A class without one simply has no such group.
+  const summaryTopics = topics.filter((t) => isSurahSummary(t.title));
+  const lessonTopics = topics.filter((t) => !isSurahSummary(t.title));
   const pageId = topics.some((t) => t.id === topicId) ? topicId : topics[0]?.id;
 
   const href = (p: Record<string, string | undefined>) => {
@@ -122,7 +128,11 @@ export function NotebookView({
           <Link
             // A class that says which sūra it reads opens at ITS first page;
             // the whole muṣḥaf is still a press away, from there.
-            href={mushafPages.length ? `/class-notes/mushaf/taj/${mushafPages[0]}` : "/class-notes/mushaf/taj"}
+            href={
+              mushafPages.length
+                ? `/class-notes/mushaf/taj/${mushafPages[0]}${selectedId ? `?class=${selectedId}` : ""}`
+                : "/class-notes/mushaf/taj"
+            }
             className="mb-1 ms-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border bg-card px-3 text-xs hover:bg-accent md:ms-0"
           >
             <BookOpenIcon className="size-3.5" /> <span className="font-nastaliq">مصحف</span>
@@ -177,6 +187,30 @@ export function NotebookView({
               the pages are not an answer to it. A class with no pages linked
               gets neither this list nor the headings, so its sidebar is
               exactly what it was before. */}
+          {/* The sūra's own summary, kept apart and placed before the run of
+              numbered pages: it is where the reading starts, not one of the
+              pages. It carries no heading of its own — the topic is called
+              what it is, and a heading above it would only say it twice. */}
+          {summaryTopics.length > 0 && !hits && (
+            <div className="border-b pb-1" dir="rtl">
+              <ul className="pb-1">
+                {summaryTopics.map((t) => (
+                  <li key={t.id}>
+                    <Link
+                      href={href({ course: courseId, class: selectedId, topic: t.id })}
+                      aria-current={t.id === pageId ? "page" : undefined}
+                      className={cn(
+                        "font-nastaliq mx-2 flex items-center gap-2 rounded-md px-3 py-1.5 text-sm",
+                        t.id === pageId ? "bg-background font-semibold shadow-xs" : "hover:bg-background/60",
+                      )}
+                    >
+                      <span className="min-w-0 flex-1 truncate">{t.title}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {mushafPages.length > 0 && !hits && (
             <div dir="rtl">
               <h2 className="font-nastaliq px-5 pb-1 text-xs font-semibold tracking-wide text-muted-foreground">
@@ -190,7 +224,10 @@ export function NotebookView({
                 {mushafPages.map((n) => (
                   <li key={n}>
                     <Link
-                      href={`/class-notes/mushaf/taj/${n}`}
+                      // The page remembers the class it was opened from, so
+                      // Back returns to that class's tab rather than to the
+                      // import screen, which is nobody's way in.
+                      href={`/class-notes/mushaf/taj/${n}${selectedId ? `?class=${selectedId}` : ""}`}
                       className="font-nastaliq mx-2 flex items-center gap-2 rounded-md px-3 py-1.5 text-sm hover:bg-background/60"
                     >
                       <BookOpenIcon className="size-3.5 shrink-0 text-muted-foreground" />
@@ -224,7 +261,7 @@ export function NotebookView({
                     </Link>
                   </li>
                 ))
-              : topics.map((t) => {
+              : lessonTopics.map((t) => {
                   const active = t.id === pageId;
                   const flagged = t.items.some((i) => i.needs_verification);
                   return (

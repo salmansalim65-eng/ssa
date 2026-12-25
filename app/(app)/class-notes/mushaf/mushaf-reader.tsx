@@ -5,7 +5,8 @@ import Image from "next/image";
 import { AlertTriangleIcon, LoaderIcon, MaximizeIcon, MinimizeIcon, PauseIcon, Volume2Icon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import type { AyahSection } from "@/lib/class-notes/mushaf-page-189";
+import type { AyahNote, AyahSection } from "@/lib/class-notes/mushaf-page-189";
+import { attributionText, tafsirSource } from "@/lib/class-notes/tafsir-source";
 
 export type Box = { x0: number; y0: number; x1: number; y1: number };
 
@@ -34,6 +35,7 @@ export function MushafReader({
   imageHeight,
   cropTop,
   cropBottom,
+  initialAyah,
 }: {
   surah: string;
   juz: string;
@@ -46,10 +48,14 @@ export function MushafReader({
   /** Fractions of the image height hidden at each end — a phone's own bars. */
   cropTop: number;
   cropBottom: number;
+  /** An ayah to open lit, so a page can be linked at the ayah it is about. */
+  initialAyah?: string | null;
 }) {
   // An ayah is identified by "sūra:ayah", not by its number: a page can carry
   // the end of one sūra and the start of the next, and both have an ayah 3.
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(
+    initialAyah && sections.some((s) => s.key === initialAyah) ? initialAyah : null,
+  );
   const section = sections.find((s) => s.key === selected) ?? null;
   // Whole page by default: a muṣḥaf page is read as a page, and one that
   // overflows the screen has to be scrolled to be taken in at all.
@@ -126,17 +132,24 @@ export function MushafReader({
                     {s.body}
                   </p>
                 ) : s.notes && s.notes.length > 0 ? (
-                  <ul className="space-y-1.5">
+                  <ul className="space-y-2.5">
                     {s.notes.map((n, i) => (
                       <li key={i}>
+                        {/* Each passage keeps the mark it was given, in its
+                            corner, exactly as on the lesson's own page. */}
+                        {noteMark(n) && (
+                          <span className="font-nastaliq block text-[15px] leading-[1.9] font-semibold text-foreground/75">
+                            {noteMark(n)}
+                          </span>
+                        )}
                         <p className="font-nastaliq text-base leading-loose font-semibold text-foreground/90 sm:text-lg">
                           {n.body}
                         </p>
-                        {(n.from || n.needsVerification) && (
-                          <span className="font-nastaliq text-xs text-muted-foreground">
-                            {n.from}
-                            {n.needsVerification ? `${n.from ? " — " : ""}تصدیق باقی ہے` : ""}
-                          </span>
+                        {/* Which lesson it came from is the same for every
+                            passage on the page, so it is not repeated under
+                            each one; only what still needs checking is. */}
+                        {n.needsVerification && (
+                          <span className="font-nastaliq text-xs text-muted-foreground">تصدیق باقی ہے</span>
                         )}
                       </li>
                     ))}
@@ -191,18 +204,22 @@ export function MushafReader({
             // than the image and sliding the image up inside it. The stored
             // geometry stays in FULL-image fractions and is mapped onto what
             // is left (`place`), so hiding them never moves a mark.
-            <div className={cn("overflow-auto", fit ? "flex justify-end" : "")}>
+            <div className={cn("overflow-auto", fit ? "sm:flex sm:justify-end" : "")}>
               <div
-                className="relative inline-block overflow-hidden align-top"
+                className={cn(
+                  "relative inline-block overflow-hidden align-top",
+                  // "Whole page" means the whole page. On a wide screen that
+                  // is as tall as the screen; on a phone, where the screen is
+                  // taller than it is wide, fitting the height would push the
+                  // page off the side — so there it is the width that fits.
+                  fit ? "w-full sm:h-[calc(100vh-9rem)] sm:w-auto sm:max-w-full" : "w-full",
+                )}
                 style={{
                   // The window is the page WITHOUT the phone's bars, so its
                   // shape is the image's shape less what is hidden. Giving it
                   // that ratio is what crops the bottom: the image inside is
                   // taller than the window and the overflow is clipped.
                   aspectRatio: `${imageWidth} / ${imageHeight * visible}`,
-                  ...(fit
-                    ? { height: "calc(100vh - 9rem)", width: "auto", maxWidth: "100%" }
-                    : { width: "100%", height: "auto" }),
                 }}
               >
                 <Image
@@ -262,6 +279,13 @@ export function MushafReader({
       </div>
     </div>
   );
+}
+
+/** A passage's corner mark: the draft's own, else the tafsīr it names. */
+function noteMark(n: AyahNote): string | null {
+  if (n.sourceLabel?.trim()) return n.sourceLabel.trim();
+  const a = tafsirSource(n.body);
+  return a ? attributionText(a) : null;
 }
 
 /** The chosen ayah's own words, its translation, and its recitation. */

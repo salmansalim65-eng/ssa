@@ -18,6 +18,14 @@ import { PrintButton } from "@/components/vouchers/print-button";
 import { getCurrentCompanyId } from "@/lib/vouchers/engine";
 import { createClient } from "@/lib/supabase/server";
 import { loadReportCountries } from "@/lib/reports/countries";
+import {
+  addToMonth,
+  monthAmounts,
+  ownCurrencyNet,
+  yearAmounts,
+  type CurrencyAmount,
+  type CurrencyMonths,
+} from "@/lib/reports/currency-totals";
 import { formatAccountCode, formatMoney } from "@/lib/format";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -52,7 +60,7 @@ export default async function ExpenseReportPage({
     supabase
       .schema("reporting")
       .from("v_ledger_entries")
-      .select("account_id, account_code, account_name, cost_center_id, debit_amount, credit_amount, entry_date")
+      .select("account_id, account_code, account_name, cost_center_id, debit_amount, credit_amount, doc_debit_amount, doc_credit_amount, currency_code, entry_date")
       .eq("company_id", companyId)
       .eq("account_type", "expense")
       .gte("entry_date", from)
@@ -80,33 +88,38 @@ export default async function ExpenseReportPage({
       .is("deleted_at", null),
   ]);
 
-  // Ledger amounts are stored in the base currency; picking another company
-  // currency restates every figure in the report at that currency's rate as of
-  // the year end. Selecting a country picks its currency along with it.
+  // By default every expense is shown in the currency its voucher was written
+  // in, and totals are kept apart per currency. Picking a currency restates the
+  // whole report in that one, at its rate as of the year end. Selecting a
+  // country picks its currency along with it.
   type RawCurrency = { is_base_currency: boolean; currencies: { id: string; code: string; symbol: string } | null };
   const currencyList = ((companyCurrencies as unknown as RawCurrency[]) ?? []).filter((c) => c.currencies);
   const baseCurrency = currencyList.find((c) => c.is_base_currency)?.currencies ?? null;
   const currencyOptions = currencyList
     .map((c) => ({ value: c.currencies!.id, label: c.currencies!.code }))
     .sort((a, b) => a.label.localeCompare(b.label));
-  const selectedCurrencyId = cur || baseCurrency?.id || "";
-  const selectedCurrency =
-    currencyList.find((c) => c.currencies!.id === selectedCurrencyId)?.currencies ?? baseCurrency;
+  const selectedCurrency = cur ? currencyList.find((c) => c.currencies!.id === cur)?.currencies ?? null : null;
+  const ownCurrency = !selectedCurrency;
+  const baseCode = baseCurrency?.code ?? "";
 
-  // No rate configured (or base selected) leaves the figures in base rather
+  // No rate configured leaves the figures in base, and labelled as base, rather
   // than failing the report.
   let factor = 1;
-  if (selectedCurrencyId && baseCurrency && selectedCurrencyId !== baseCurrency.id) {
+  let restatedCode = baseCode;
+  if (selectedCurrency && baseCurrency && selectedCurrency.id !== baseCurrency.id) {
     const { data: rate, error } = await supabase.schema("core").rpc("fn_exchange_rate_to_base", {
       p_company_id: companyId,
-      p_currency_id: selectedCurrencyId,
+      p_currency_id: selectedCurrency.id,
       p_as_of_date: to,
     });
-    if (!error && rate) factor = 1 / (rate as number);
+    if (!error && rate) {
+      factor = 1 / (rate as number);
+      restatedCode = selectedCurrency.code;
+    }
   }
 
-  const symbol = selectedCurrency?.symbol ?? selectedCurrency?.code ?? "";
-  const money = (n: number) => (n ? `${symbol ? symbol + " " : ""}${formatMoney(n)}` : "");
+  const symbolOf = new Map(currencyList.map((c) => [c.currencies!.code, c.currencies!.symbol || c.currencies!.code]));
+  const money = ({ code, value }: CurrencyAmount) => `${symbolOf.get(code) ?? code} ${formatMoney(value)}`.trim();
 
   // A line with no cost centre still belongs to one when its account names it as
   // its default, so those lines are read as if they carried it.
@@ -144,13 +157,17 @@ export default async function ExpenseReportPage({
 
   // Aggregations. Expense net = debit − credit (expenses are debit-normal).
   const accountMeta = new Map<string, { code: string; name: string }>();
-  const matrix = new Map<string, Map<string, number[]>>(); // ccKey → accountId → months[12]
-  const ccMonths = new Map<string, number[]>(); // ccKey → months[12] subtotal
-  const ccTotal = new Map<string, number>();
+  const matrix = new Map<string, Map<string, CurrencyMonths>>(); // ccKey → accountId → months per currency
+  const ccMonths = new Map<string, CurrencyMonths>(); // ccKey → subtotal months per currency
+  const accountMonths = new Map<string, CurrencyMonths>();
+  const grandMonths: CurrencyMonths = new Map();
   const ccNameOf = new Map<string, string>();
-  const accountTotal = new Map<string, number>();
-  const monthsTotals = Array(12).fill(0) as number[];
-  let grand = 0;
+  // Base-currency weights, used only to put things in order: figures in
+  // different currencies cannot be ranked as they stand.
+  const ccWeight = new Map<string, number>();
+  const accountWeight = new Map<string, number>();
+  const currencyWeight = new Map<string, number>();
+  const bump = (m: Map<string, number>, k: string, v: number) => m.set(k, (m.get(k) ?? 0) + v);
 
   for (const l of lines ?? []) {
     const ccId =
@@ -159,34 +176,37 @@ export default async function ExpenseReportPage({
     if (country && (meta?.country ?? "") !== country) continue;
     if (cc && !(ccId && ccScope.has(ccId))) continue;
 
-    const net = (Number(l.debit_amount) - Number(l.credit_amount)) * factor;
+    const base = Number(l.debit_amount) - Number(l.credit_amount);
+    const net = ownCurrency ? ownCurrencyNet(l, baseCode) : { code: restatedCode, value: base * factor };
     const m = monthIndex(l.entry_date as string);
     const ccKey = ccId ?? UNASSIGNED;
     ccNameOf.set(ccKey, meta?.name ?? "Unassigned");
-    accountMeta.set(l.account_id as string, {
+    const accountId = l.account_id as string;
+    accountMeta.set(accountId, {
       code: l.account_code as string,
       name: l.account_name as string,
     });
 
     if (!matrix.has(ccKey)) matrix.set(ccKey, new Map());
     const accMap = matrix.get(ccKey)!;
-    const arr = accMap.get(l.account_id as string) ?? (Array(12).fill(0) as number[]);
-    arr[m] += net;
-    accMap.set(l.account_id as string, arr);
-
-    const ccm = ccMonths.get(ccKey) ?? (Array(12).fill(0) as number[]);
-    ccm[m] += net;
-    ccMonths.set(ccKey, ccm);
-
-    ccTotal.set(ccKey, (ccTotal.get(ccKey) ?? 0) + net);
-    accountTotal.set(l.account_id as string, (accountTotal.get(l.account_id as string) ?? 0) + net);
-    monthsTotals[m] += net;
-    grand += net;
+    if (!accMap.has(accountId)) accMap.set(accountId, new Map());
+    if (!ccMonths.has(ccKey)) ccMonths.set(ccKey, new Map());
+    if (!accountMonths.has(accountId)) accountMonths.set(accountId, new Map());
+    for (const target of [accMap.get(accountId)!, ccMonths.get(ccKey)!, accountMonths.get(accountId)!, grandMonths]) {
+      addToMonth(target, net.code, m, net.value);
+    }
+    bump(ccWeight, ccKey, base);
+    bump(accountWeight, accountId, base);
+    bump(currencyWeight, net.code, Math.abs(base));
   }
+
+  // Largest currency first, in every cell alike.
+  const codes = [...currencyWeight.keys()].sort((a, b) => currencyWeight.get(b)! - currencyWeight.get(a)!);
+  const grand = yearAmounts(grandMonths, codes);
 
   // Ordered cost-centre keys: by name, Unassigned last.
   const ccKeys = [...matrix.keys()]
-    .filter((k) => Math.abs(ccTotal.get(k) ?? 0) >= 0.005)
+    .filter((k) => yearAmounts(ccMonths.get(k), codes).length > 0)
     .sort((a, b) => {
       if (a === UNASSIGNED) return 1;
       if (b === UNASSIGNED) return -1;
@@ -195,14 +215,22 @@ export default async function ExpenseReportPage({
 
   // By-cost-centre summary (desc by total).
   const byCostCentre = ccKeys
-    .map((k) => ({ key: k, name: ccNameOf.get(k) ?? "Unassigned", total: ccTotal.get(k) ?? 0 }))
-    .sort((a, b) => b.total - a.total);
+    .map((k) => ({ key: k, name: ccNameOf.get(k) ?? "Unassigned", total: yearAmounts(ccMonths.get(k), codes) }))
+    .sort((a, b) => (ccWeight.get(b.key) ?? 0) - (ccWeight.get(a.key) ?? 0));
 
   // By-account summary (desc by total).
-  const byAccount = [...accountTotal.entries()]
-    .filter(([, t]) => Math.abs(t) >= 0.005)
-    .map(([id, total]) => ({ id, ...accountMeta.get(id)!, total }))
-    .sort((a, b) => b.total - a.total);
+  const byAccount = [...accountMonths.entries()]
+    .map(([id, months]) => ({ id, ...accountMeta.get(id)!, total: yearAmounts(months, codes) }))
+    .filter((r) => r.total.length > 0)
+    .sort((a, b) => (accountWeight.get(b.id) ?? 0) - (accountWeight.get(a.id) ?? 0));
+
+  // One row per account and currency, so a row never mixes two currencies.
+  const rowsOf = (ccKey: string) =>
+    [...matrix.get(ccKey)!.entries()]
+      .sort(([a], [b]) => accountMeta.get(a)!.code.localeCompare(accountMeta.get(b)!.code))
+      .flatMap(([id, months]) =>
+        yearAmounts(months, codes).map((total) => ({ id, total, months: months.get(total.code)! })),
+      );
 
   const yearOptions = [0, 1, 2, 3, 4].map((n) => ({ value: String(currentYear - n), label: String(currentYear - n) }));
 
@@ -210,23 +238,18 @@ export default async function ExpenseReportPage({
   const thisMonth = year === currentYear ? new Date().getMonth() : -1;
   const totalCols = 15; // S.No + Account + 12 months + Total
 
-  const exportRows = ccKeys.flatMap((k) => {
-    const accMap = matrix.get(k)!;
-    const accIds = [...accMap.keys()]
-      .filter((id) => Math.abs(accMap.get(id)!.reduce((s, v) => s + v, 0)) >= 0.005)
-      .sort((a, b) => accountMeta.get(a)!.code.localeCompare(accountMeta.get(b)!.code));
-    return accIds.map((id, i) => {
-      const arr = accMap.get(id)!;
-      return [
-        i + 1,
-        ccNameOf.get(k) ?? "Unassigned",
-        formatAccountCode(accountMeta.get(id)!.code),
-        accountMeta.get(id)!.name,
-        ...arr,
-        arr.reduce((s, v) => s + v, 0),
-      ];
-    });
-  });
+  const exportRows = ccKeys.flatMap((k) =>
+    rowsOf(k).map((r, i) => [
+      i + 1,
+      ccNameOf.get(k) ?? "Unassigned",
+      formatAccountCode(accountMeta.get(r.id)!.code),
+      accountMeta.get(r.id)!.name,
+      r.total.code,
+      ...r.months,
+      r.total.value,
+    ]),
+  );
+  const currencyLabel = ownCurrency ? "own currency" : restatedCode;
 
   return (
     <div className="space-y-5">
@@ -260,7 +283,7 @@ export default async function ExpenseReportPage({
             <ReportSelectFilter
               label="Currency"
               param="cur"
-              allLabel={baseCurrency ? `Base (${baseCurrency.code})` : "Base"}
+              allLabel="Own currency"
               options={currencyOptions}
               selected={cur}
               width="w-40"
@@ -269,8 +292,8 @@ export default async function ExpenseReportPage({
         </div>
         <div className="flex items-center gap-2">
           <CsvExportButton
-            filename={`expense-report-${year}${selectedCurrency ? `-${selectedCurrency.code}` : ""}.csv`}
-            headers={["S.No", "Cost centre", "Code", "Account", ...MONTHS, "Total"]}
+            filename={`expense-report-${year}${ownCurrency ? "" : `-${restatedCode}`}.csv`}
+            headers={["S.No", "Cost centre", "Code", "Account", "Currency", ...MONTHS, "Total"]}
             rows={exportRows}
           />
           <PrintButton />
@@ -280,24 +303,22 @@ export default async function ExpenseReportPage({
       {/* KPIs */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <Kpi
-          label={`Total Expenses — ${year}${countryName ? ` · ${countryName}` : ""}${
-            selectedCurrency ? ` · ${selectedCurrency.code}` : ""
-          }`}
-          value={`${symbol ? symbol + " " : ""}${formatMoney(grand)}`}
+          label={`Total Expenses — ${year}${countryName ? ` · ${countryName}` : ""}${currencyLabel ? ` · ${currencyLabel}` : ""}`}
+          value={grand.length ? grand.map(money).join("  ·  ") : formatMoney(0)}
           sub={`${byCostCentre.length} cost centre${byCostCentre.length === 1 ? "" : "s"} · ${byAccount.length} account${byAccount.length === 1 ? "" : "s"}`}
         />
         {byCostCentre[0] && (
           <Kpi
             label="Top Cost Centre"
             value={byCostCentre[0].name}
-            sub={`${symbol ? symbol + " " : ""}${formatMoney(byCostCentre[0].total)}`}
+            sub={byCostCentre[0].total.map(money).join("  ·  ")}
           />
         )}
         {byAccount[0] && (
           <Kpi
             label="Top Expense Account"
             value={byAccount[0].name}
-            sub={`${symbol ? symbol + " " : ""}${formatMoney(byAccount[0].total)}`}
+            sub={byAccount[0].total.map(money).join("  ·  ")}
           />
         )}
       </div>
@@ -309,7 +330,6 @@ export default async function ExpenseReportPage({
           head="Cost centre"
           rows={byCostCentre.map((r) => ({ label: r.name, value: r.total }))}
           money={money}
-          symbol={symbol}
           grand={grand}
         />
         <SummaryTable
@@ -317,7 +337,6 @@ export default async function ExpenseReportPage({
           head="Account"
           rows={byAccount.map((r) => ({ label: `${formatAccountCode(r.code)} — ${r.name}`, value: r.total }))}
           money={money}
-          symbol={symbol}
           grand={grand}
         />
       </div>
@@ -346,11 +365,7 @@ export default async function ExpenseReportPage({
               </tr>
             )}
             {ccKeys.map((k) => {
-              const accMap = matrix.get(k)!;
-              const accIds = [...accMap.keys()]
-                .filter((id) => Math.abs(accMap.get(id)!.reduce((s, v) => s + v, 0)) >= 0.005)
-                .sort((a, b) => accountMeta.get(a)!.code.localeCompare(accountMeta.get(b)!.code));
-              const secMonths = ccMonths.get(k) ?? (Array(12).fill(0) as number[]);
+              const secMonths = ccMonths.get(k);
               return (
                 <Fragment key={k}>
                   {/* Cost-centre band = subtotal row */}
@@ -358,19 +373,20 @@ export default async function ExpenseReportPage({
                     <td colSpan={2} className="sticky left-0 z-10 bg-ledger-dark text-xs uppercase tracking-wide">
                       {ccNameOf.get(k) ?? "Unassigned"}
                     </td>
-                    {secMonths.map((v, i) => (
-                      <td key={i} className={cn("text-right font-mono tabular-nums", i === thisMonth && "bg-white/10")}>
-                        {v ? money(v) : dash}
+                    {MONTHS.map((m, i) => (
+                      <td key={m} className={cn("text-right align-top font-mono tabular-nums", i === thisMonth && "bg-white/10")}>
+                        <Amounts list={monthAmounts(secMonths, i, codes)} money={money} />
                       </td>
                     ))}
-                    <td className="text-right font-mono tabular-nums">{money(ccTotal.get(k) ?? 0)}</td>
+                    <td className="text-right align-top font-mono tabular-nums">
+                      <Amounts list={yearAmounts(secMonths, codes)} money={money} />
+                    </td>
                   </tr>
-                  {accIds.map((id, ri) => {
-                    const arr = accMap.get(id)!;
+                  {rowsOf(k).map(({ id, total, months }, ri) => {
                     const rowBg = ri % 2 ? "bg-muted/30" : "bg-card";
                     return (
                       <tr
-                        key={id}
+                        key={`${id}-${total.code}`}
                         className={cn("group/row border-b border-border/50 [&>td]:px-3 [&>td]:py-2", rowBg, "hover:bg-primary/[0.05]")}
                       >
                         <td className={cn("sticky left-0 z-10 w-12 border-r border-border/50 text-right font-mono text-xs tabular-nums text-muted-foreground", rowBg, "group-hover/row:bg-primary/[0.05]")}>
@@ -382,12 +398,12 @@ export default async function ExpenseReportPage({
                           </span>
                           <span className="font-medium">{accountMeta.get(id)!.name}</span>
                         </td>
-                        {arr.map((v, i) => (
-                          <td key={i} className={cn("text-right font-mono tabular-nums", i === thisMonth && "bg-primary/[0.04]")}>
-                            {v ? money(v) : dash}
+                        {months.map((value, i) => (
+                          <td key={i} className={cn("whitespace-nowrap text-right font-mono tabular-nums", i === thisMonth && "bg-primary/[0.04]")}>
+                            {value ? money({ code: total.code, value }) : dash}
                           </td>
                         ))}
-                        <td className="text-right font-mono font-semibold tabular-nums">{money(arr.reduce((s, v) => s + v, 0))}</td>
+                        <td className="whitespace-nowrap text-right font-mono font-semibold tabular-nums">{money(total)}</td>
                       </tr>
                     );
                   })}
@@ -399,12 +415,14 @@ export default async function ExpenseReportPage({
                 <td colSpan={2} className="sticky left-0 z-10 bg-primary text-xs uppercase tracking-wide">
                   Grand Total
                 </td>
-                {monthsTotals.map((v, i) => (
-                  <td key={i} className={cn("text-right font-mono tabular-nums", i === thisMonth && "bg-white/15")}>
-                    {v ? money(v) : dash}
+                {MONTHS.map((m, i) => (
+                  <td key={m} className={cn("text-right align-top font-mono tabular-nums", i === thisMonth && "bg-white/15")}>
+                    <Amounts list={monthAmounts(grandMonths, i, codes)} money={money} />
                   </td>
                 ))}
-                <td className="text-right font-mono tabular-nums">{money(grand)}</td>
+                <td className="text-right align-top font-mono tabular-nums">
+                  <Amounts list={grand} money={money} />
+                </td>
               </tr>
             )}
           </tbody>
@@ -414,12 +432,26 @@ export default async function ExpenseReportPage({
   );
 }
 
+/** One line per currency; a dash when there is nothing. */
+function Amounts({ list, money }: { list: CurrencyAmount[]; money: (a: CurrencyAmount) => string }) {
+  if (list.length === 0) return <>—</>;
+  return (
+    <>
+      {list.map((a) => (
+        <div key={a.code} className="whitespace-nowrap">
+          {money(a)}
+        </div>
+      ))}
+    </>
+  );
+}
+
 function Kpi({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div className="relative overflow-hidden rounded-xl border border-primary/20 bg-gradient-to-br from-primary/[0.07] to-transparent px-4 py-3.5 shadow-xs">
       <span className="absolute inset-y-0 left-0 w-1 bg-primary" aria-hidden />
       <p className="truncate pl-1.5 text-[0.68rem] font-semibold uppercase tracking-wide text-primary">{label}</p>
-      <p className="mt-1 truncate pl-1.5 font-mono text-xl font-bold tabular-nums text-foreground">{value}</p>
+      <p className="mt-1 pl-1.5 font-mono text-xl font-bold tabular-nums text-foreground">{value}</p>
       {sub && <p className="mt-0.5 truncate pl-1.5 text-xs text-muted-foreground">{sub}</p>}
     </div>
   );
@@ -430,15 +462,13 @@ function SummaryTable({
   head,
   rows,
   money,
-  symbol,
   grand,
 }: {
   title: string;
   head: string;
-  rows: { label: string; value: number }[];
-  money: (n: number) => string;
-  symbol: string;
-  grand: number;
+  rows: { label: string; value: CurrencyAmount[] }[];
+  money: (a: CurrencyAmount) => string;
+  grand: CurrencyAmount[];
 }) {
   return (
     <div className="overflow-hidden rounded-lg border bg-card shadow-xs">
@@ -465,7 +495,9 @@ function SummaryTable({
             <TableRow key={`${r.label}-${i}`}>
               <TableCell className="text-right font-mono text-xs tabular-nums text-muted-foreground">{i + 1}</TableCell>
               <TableCell>{r.label}</TableCell>
-              <TableCell className="text-right font-mono tabular-nums">{money(r.value)}</TableCell>
+              <TableCell className="text-right font-mono tabular-nums">
+                <Amounts list={r.value} money={money} />
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -476,7 +508,7 @@ function SummaryTable({
                 Total
               </TableCell>
               <TableCell className="text-right font-mono font-semibold tabular-nums">
-                {`${symbol ? symbol + " " : ""}${formatMoney(grand)}`}
+                <Amounts list={grand} money={money} />
               </TableCell>
             </TableRow>
           </tfoot>

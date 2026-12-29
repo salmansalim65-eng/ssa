@@ -22,6 +22,7 @@ import {
   renameSection,
   savePage,
   setSectionColour,
+  type NotebookKind,
   type PageRow,
   type Section,
 } from "@/features/notes/actions";
@@ -47,7 +48,7 @@ const SWATCHES = [
   "#ef4444", "#8b5cf6",
 ] as const;
 
-export function PersonalNotebook({ sections, pages }: { sections: Section[]; pages: PageRow[] }) {
+export function PersonalNotebook({ sections, pages, kind = "notes" }: { sections: Section[]; pages: PageRow[]; kind?: NotebookKind }) {
   const [sectionId, setSectionId] = useState(sections[0]?.id ?? "");
   const [pageId, setPageId] = useState<string | null>(null);
   const [q, setQ] = useState("");
@@ -64,11 +65,11 @@ export function PersonalNotebook({ sections, pages }: { sections: Section[]; pag
 
   return (
     <div className="space-y-3">
-      <SectionTabs sections={sections} activeId={section?.id ?? ""} onPick={(id) => { setSectionId(id); setPageId(null); }} />
+      <SectionTabs kind={kind} sections={sections} activeId={section?.id ?? ""} onPick={(id) => { setSectionId(id); setPageId(null); }} />
 
       {sections.length === 0 ? (
         <p className="rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">
-          No sections yet. Start with “New section” above — the way OneNote has General, Travel, Contacts.
+          {kind === "lecture" ? "No lectures yet. Create a subject with New section, then add a page for each lecture." : "No sections yet. Start with New section above."}
         </p>
       ) : (
         <NotebookPanes
@@ -190,12 +191,14 @@ function Empty() {
 
 /** The coloured tabs along the top, as a notebook has them. */
 function SectionTabs({
+  kind,
   sections,
   activeId,
   onPick,
 }: {
   sections: Section[];
   activeId: string;
+  kind: NotebookKind;
   onPick: (id: string) => void;
 }) {
   const [adding, setAdding] = useState(false);
@@ -205,7 +208,7 @@ function SectionTabs({
 
   const make = () =>
     start(async () => {
-      const r = await addSection(name);
+      const r = await addSection(name, kind);
       if (!("error" in r)) {
         setName("");
         setAdding(false);

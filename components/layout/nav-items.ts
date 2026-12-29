@@ -60,9 +60,10 @@ export const navSections: NavSection[] = [
     ],
   },
   {
-    label: "Class Notes",
+    label: "Notebook",
     items: [
       { label: "Class Notes", href: "/class-notes", icon: NotebookPenIcon, module: "class_notes" },
+      { label: "My Lecture", href: "/lectures", icon: BookOpenIcon },
       // no module: a personal notebook is every signed-in person's own, and
       // there is nothing to grant anybody a view of
       { label: "My Notes", href: "/notes", icon: NotebookTabsIcon },

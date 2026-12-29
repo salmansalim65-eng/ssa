@@ -28,19 +28,41 @@ async function db() {
   return { user, core: (await createClient()).schema("core") };
 }
 
-/** The tabs, and the pages of every one of them — a notebook's spine, not its contents. */
-export async function loadNotebook() {
+export type NotebookKind = "notes" | "lecture";
+// Existing source field separates locally authored lecture tabs from personal notes
+// and OneNote imports; no data migration or permission change is needed.
+const LECTURE_SOURCE = "lecture_notebook";
+
+function revalidateNotebooks() {
+  revalidatePath("/notes");
+  revalidatePath("/lectures");
+}
+
+/** The sections and page titles for exactly one private notebook. */
+export async function loadNotebook(kind: NotebookKind = "notes") {
   const { user, core } = await db();
-  const [{ data: sections }, { data: pages }] = await Promise.all([
-    core.from("note_sections").select("id, name, colour, position").eq("user_id", user.id).order("position").order("created_at"),
-    core
-      .from("note_pages")
-      .select("id, section_id, title, position, updated_at")
-      .eq("user_id", user.id)
-      .order("position")
-      .order("created_at"),
+  const sectionQuery = core
+    .from("note_sections")
+    .select("id, name, colour, position")
+    .eq("user_id", user.id);
+  const pagesQuery = core
+    .from("note_pages")
+    .select("id, section_id, title, position, updated_at, section:note_sections!inner(source)")
+    .eq("user_id", user.id)
+    .eq("section.user_id", user.id);
+
+  const [sections, pages] = await Promise.all([
+    (kind === "lecture"
+      ? sectionQuery.eq("source", LECTURE_SOURCE)
+      : sectionQuery.or(`source.is.null,source.neq.${LECTURE_SOURCE}`))
+      .order("position").order("created_at"),
+    (kind === "lecture"
+      ? pagesQuery.eq("section.source", LECTURE_SOURCE)
+      : pagesQuery.or(`source.is.null,source.neq.${LECTURE_SOURCE}`, { referencedTable: "section" }))
+      .order("position").order("created_at"),
   ]);
-  return { sections: (sections ?? []) as Section[], pages: (pages ?? []) as PageRow[] };
+  if (sections.error || pages.error) throw new Error("Could not load the notebook.");
+  return { sections: (sections.data ?? []) as Section[], pages: (pages.data ?? []) as PageRow[] };
 }
 
 /** One page's text. Read on its own, so opening a notebook does not fetch every page in it. */
@@ -55,24 +77,28 @@ export async function loadPage(pageId: string) {
   return (data as PageBody | null) ?? null;
 }
 
-export async function addSection(name: string) {
+export async function addSection(name: string, kind: NotebookKind = "notes") {
   const { user, core } = await db();
   const title = name.trim();
   if (!title) return { error: "Please enter a name" };
 
-  const { count } = await core
+  if (kind !== "notes" && kind !== "lecture") return { error: "Unknown notebook" };
+  const countQuery = core
     .from("note_sections")
     .select("id", { count: "exact", head: true })
     .eq("user_id", user.id);
+  const { count } = await (kind === "lecture"
+    ? countQuery.eq("source", LECTURE_SOURCE)
+    : countQuery.or(`source.is.null,source.neq.${LECTURE_SOURCE}`));
   const n = count ?? 0;
 
   const { data, error } = await core
     .from("note_sections")
-    .insert({ user_id: user.id, name: title, colour: TAB_COLOURS[n % TAB_COLOURS.length], position: n })
+    .insert({ user_id: user.id, name: title, colour: TAB_COLOURS[n % TAB_COLOURS.length], position: n, ...(kind === "lecture" ? { source: LECTURE_SOURCE } : {}) })
     .select("id")
     .single();
   if (error) return { error: error.message };
-  revalidatePath("/notes");
+  revalidateNotebooks();
   return { id: data.id as string };
 }
 
@@ -82,7 +108,7 @@ export async function renameSection(id: string, name: string) {
   if (!title) return { error: "Please enter a name" };
   const { error } = await core.from("note_sections").update({ name: title }).eq("user_id", user.id).eq("id", id);
   if (error) return { error: error.message };
-  revalidatePath("/notes");
+  revalidateNotebooks();
   return { success: true as const };
 }
 
@@ -91,7 +117,7 @@ export async function setSectionColour(id: string, colour: string) {
   if (!/^#[0-9a-fA-F]{6}$/.test(colour)) return { error: "That colour is not valid" };
   const { error } = await core.from("note_sections").update({ colour }).eq("user_id", user.id).eq("id", id);
   if (error) return { error: error.message };
-  revalidatePath("/notes");
+  revalidateNotebooks();
   return { success: true as const };
 }
 
@@ -100,7 +126,7 @@ export async function deleteSection(id: string) {
   const { user, core } = await db();
   const { error } = await core.from("note_sections").delete().eq("user_id", user.id).eq("id", id);
   if (error) return { error: error.message };
-  revalidatePath("/notes");
+  revalidateNotebooks();
   return { success: true as const };
 }
 
@@ -120,7 +146,7 @@ export async function addPage(sectionId: string, title: string) {
     .select("id")
     .single();
   if (error) return { error: error.message };
-  revalidatePath("/notes");
+  revalidateNotebooks();
   return { id: data.id as string };
 }
 
@@ -141,7 +167,7 @@ export async function savePage(id: string, title: string, body: string) {
     .eq("user_id", user.id)
     .eq("id", id);
   if (error) return { error: error.message };
-  revalidatePath("/notes");
+  revalidateNotebooks();
   return { success: true as const };
 }
 
@@ -149,7 +175,7 @@ export async function deletePage(id: string) {
   const { user, core } = await db();
   const { error } = await core.from("note_pages").delete().eq("user_id", user.id).eq("id", id);
   if (error) return { error: error.message };
-  revalidatePath("/notes");
+  revalidateNotebooks();
   return { success: true as const };
 }
 
@@ -167,6 +193,6 @@ export async function movePage(id: string, sectionId: string) {
     .eq("user_id", user.id)
     .eq("id", id);
   if (error) return { error: error.message };
-  revalidatePath("/notes");
+  revalidateNotebooks();
   return { success: true as const };
 }
